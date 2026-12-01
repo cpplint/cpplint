@@ -4936,6 +4936,16 @@ func2();""",
             cpplint._valid_extensions = old_valid_extensions
             cpplint._hpp_headers = old_headers
 
+    def testShortVerboseArgument(self):
+        old_verbose_level = cpplint._cpplint_state.verbose_level
+        try:
+            assert cpplint.ParseArguments(["-v", "2", "foo.cc"]) == ["foo.cc"]
+            assert cpplint._cpplint_state.verbose_level == 2
+            assert cpplint.ParseArguments(["-v3", "foo.h"]) == ["foo.h"]
+            assert cpplint._cpplint_state.verbose_level == 3
+        finally:
+            cpplint._cpplint_state.verbose_level = old_verbose_level
+
     def testRecursiveArgument(self):
         working_dir = os.getcwd()
         temp_dir = os.path.realpath(tempfile.mkdtemp())
@@ -7417,6 +7427,79 @@ def run_around_tests(pytestconfig: pytest.Config):
 def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
+
+
+def test_is_parent_or_same_uses_complete_path_components(tmp_path):
+    """Check component boundaries and cross-drive behavior."""
+    root = tmp_path / "repo"
+    assert cpplint._IsParentOrSame(str(root), str(root))
+    assert cpplint._IsParentOrSame(str(root), str(root / "sub" / "source.cc"))
+    assert cpplint._IsParentOrSame(str(root), str(root / "sub" / ".." / "README.md"))
+    assert not cpplint._IsParentOrSame(str(root), str(tmp_path / "repository" / "x.h"))
+    assert not cpplint._IsParentOrSame(str(root), str(root / ".." / "elsewhere" / "x.h"))
+    assert not cpplint._IsParentOrSame(str(root / "sub"), str(root))
+    if os.name == "nt":
+        assert not cpplint._IsParentOrSame(r"C:\repo", r"D:\repo\foo.cc")
+        assert cpplint._IsParentOrSame(r"C:\Repo", r"c:\repo\sub\foo.cc")
+
+
+@pytest.mark.parametrize(
+    ("metadata", "legacy_svn"),
+    [
+        (".git", False),
+        (".hg", False),
+        (".svn", False),
+        (".svn", True),
+    ],
+)
+def test_file_info_repository_name_without_commonprefix(
+    tmp_path, monkeypatch, metadata, legacy_svn
+):
+    """Verify Git, Hg, and SVN repository-relative file paths."""
+    monkeypatch.setattr(cpplint, "_repository", None)
+    root = tmp_path / "repo"
+    source_dir = root / "src"
+    source_dir.mkdir(parents=True)
+    (root / metadata).mkdir()
+    if legacy_svn:
+        (source_dir / ".svn").mkdir()
+    source = source_dir / "example.h"
+    source.write_text("", encoding="utf-8")
+    assert cpplint.FileInfo(str(source)).RepositoryName() == "src/example.h"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX double-slash paths")
+def test_is_parent_or_same_double_slash_root():
+    """Recognize descendants under a double-slash root but reject siblings."""
+    root = "//tmp/cpplint_repo"
+    assert cpplint._IsParentOrSame(root, "//tmp/cpplint_repo/src/a.h")
+    assert not cpplint._IsParentOrSame(root, "//tmp/cpplint_repository/src/a.h")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX double-slash paths")
+@pytest.mark.parametrize(
+    ("metadata", "legacy_svn"),
+    [
+        (".git", False),
+        (".hg", False),
+        (".svn", False),
+        (".svn", True),
+    ],
+)
+def test_double_slash_repository_name(tmp_path, monkeypatch, metadata, legacy_svn):
+    """Keep repo-relative names for POSIX double-slash paths with VCS metadata."""
+    monkeypatch.setattr(cpplint, "_repository", None)
+    root = tmp_path / "repo"
+    source_dir = root / "src"
+    source_dir.mkdir(parents=True)
+    (root / metadata).mkdir()
+    if legacy_svn:
+        (source_dir / ".svn").mkdir()
+    source_file = source_dir / "example.h"
+    source_file.write_text("", encoding="utf-8")
+    double_slash_name = "/" + str(source_file)
+    assert double_slash_name.startswith("//")
+    assert cpplint.FileInfo(double_slash_name).RepositoryName() == "src/example.h"
 
 
 if __name__ == "__main__":
