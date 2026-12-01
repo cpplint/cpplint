@@ -5942,6 +5942,64 @@ func2();""",
             "Include the directory when naming header files  [build/include_subdir] [4]",
         )
 
+    def _SetupSymlinkSourceDirs(self, tmp_path):
+        physical_dir = tmp_path / "physical"
+        physical_dir.mkdir()
+        real_source = physical_dir / "real.cc"
+        real_source.write_text("")
+
+        alias_dir = tmp_path / "alias"
+        alias_dir.mkdir()
+        alias_source = alias_dir / "main.cc"
+        return real_source, alias_source
+
+    @pytest.mark.parametrize(
+        ("header_dir", "expected"),
+        [
+            ("alias", ""),
+            (
+                "physical",
+                "Include the directory when naming header files  [build/include_subdir] [4]",
+            ),
+        ],
+    )
+    def testBuildIncludeSourceSymlink(self, tmp_path, header_dir, expected):
+        real_source, alias_source = self._SetupSymlinkSourceDirs(tmp_path)
+        try:
+            alias_source.symlink_to(real_source)
+        except OSError as error:
+            pytest.skip(f"file symlinks are unavailable: {error}")
+
+        (tmp_path / header_dir / "utils.hpp").write_text("")
+        self.TestLanguageRulesCheck(str(alias_source), '#include "utils.hpp"', expected)
+
+    @pytest.mark.parametrize(
+        ("header_dir", "expected"),
+        [
+            ("alias", ""),
+            (
+                "physical",
+                "Include the directory when naming header files  [build/include_subdir] [4]",
+            ),
+        ],
+    )
+    def testBuildIncludeSourceSymlinkDoesNotResolveFilename(
+        self, tmp_path, monkeypatch, header_dir, expected
+    ):
+        real_source, alias_source = self._SetupSymlinkSourceDirs(tmp_path)
+        alias_source.write_text("")
+
+        real_realpath = os.path.realpath
+
+        def fake_realpath(path):
+            if os.path.normcase(os.fspath(path)) == os.path.normcase(str(alias_source)):
+                return str(real_source)
+            return real_realpath(path)
+
+        monkeypatch.setattr(os.path, "realpath", fake_realpath)
+        (tmp_path / header_dir / "utils.hpp").write_text("")
+        self.TestLanguageRulesCheck(str(alias_source), '#include "utils.hpp"', expected)
+
     def testBuildIncludeSymlinkAlias(self, tmp_path):
         source = tmp_path / "self.h"
         source.write_text("")
