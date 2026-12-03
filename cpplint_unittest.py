@@ -4506,6 +4506,65 @@ class TestCpplint(CpplintTestBase):
         )
         self.TestMultiLineLint(
             """
+static int foo(const struct bar* a,
+               struct context* ctx,
+               struct nexthop** selected_nh,
+               unsigned int* count) {
+  if (a) {
+    return 1;
+  }
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+static int bar(const class Baz* a,
+               class Context* ctx,
+               class Nexthop** selected_nh,
+               unsigned int* count) {
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+class Derived : public BASE(
+    struct A,
+    struct B) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C
+    FINAL(
+        struct A) {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+void Func(
+    struct A* a) noexcept(true ? true : false) {
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+auto value = Call([] {
+  return 1;
+});
+class C {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
          template<typename E> class F {
         };""",
             "Closing brace should be aligned with beginning of class F  [whitespace/indent] [3]",
@@ -7084,6 +7143,83 @@ class TestNestingState:
         assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
 
         self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Func(const struct A* a,",
+                "                struct B* b,",
+                "                struct C* c,",
+                "                int d) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Proto(const struct A* a,",
+                "                 struct B* b,",
+                "                 struct C* c,",
+                "                 int d);",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    struct B) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Derived"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class C",
+                "    FINAL(",
+                "        struct A) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "void Func(",
+                "    struct A* a) noexcept(true ? true : false) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "auto value = Call([] {",
+                "  return 1;",
+                "});",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):
