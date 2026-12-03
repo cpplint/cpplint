@@ -3624,11 +3624,13 @@ class NestingState:
             # Similarly, if we haven't seen an opening brace yet, but we
             # already saw a closing parenthesis, then these are probably
             # function arguments with extra "class" or "struct" keywords.
-            # Also pop the stack for all of these.
+            # Also pop the stack for all of these, but keep a derived class
+            # header whose base list contains a parenthesized macro.
             while (
                 self.stack
                 and not self.stack[-1].seen_open_brace
                 and isinstance(self.stack[-1], _ClassInfo)
+                and not self.stack[-1].is_derived
             ):
                 self._Pop()
         else:  # token == '}'
