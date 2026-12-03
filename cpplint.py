@@ -3452,6 +3452,8 @@ class NestingState:
     def _Pop(self):
         """Pop the innermost state (top of the stack) and remember the popped item."""
         self.popped_top = self.stack.pop()
+        if not self.stack and self.popped_top.open_parentheses < 0:
+            self.open_parentheses = max(0, self.open_parentheses + self.popped_top.open_parentheses)
 
     def _ChangeParentheses(self, line: str) -> int:
         """

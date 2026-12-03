@@ -4555,6 +4555,16 @@ void Func(
         )
         self.TestMultiLineLint(
             """
+auto value = Call([] {
+  return 1;
+});
+class C {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
          template<typename E> class F {
         };""",
             "Closing brace should be aligned with beginning of class F  [whitespace/indent] [3]",
@@ -7195,6 +7205,21 @@ class TestNestingState:
         assert len(self.nesting_state.stack) == 1
         assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
         self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "auto value = Call([] {",
+                "  return 1;",
+                "});",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):
