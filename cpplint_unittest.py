@@ -4506,6 +4506,29 @@ class TestCpplint(CpplintTestBase):
         )
         self.TestMultiLineLint(
             """
+static int foo(const struct bar* a,
+               struct context* ctx,
+               struct nexthop** selected_nh,
+               unsigned int* count) {
+  if (a) {
+    return 1;
+  }
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+static int bar(const class Baz* a,
+               class Context* ctx,
+               class Nexthop** selected_nh,
+               unsigned int* count) {
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
          template<typename E> class F {
         };""",
             "Closing brace should be aligned with beginning of class F  [whitespace/indent] [3]",
@@ -7084,6 +7107,29 @@ class TestNestingState:
         assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
 
         self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Func(const struct A* a,",
+                "                struct B* b,",
+                "                struct C* c,",
+                "                int d) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Proto(const struct A* a,",
+                "                 struct B* b,",
+                "                 struct C* c,",
+                "                 int d);",
+            ]
+        )
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):

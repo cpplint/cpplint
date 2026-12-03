@@ -3624,8 +3624,8 @@ class NestingState:
             # Similarly, if we haven't seen an opening brace yet, but we
             # already saw a closing parenthesis, then these are probably
             # function arguments with extra "class" or "struct" keywords.
-            # Also pop these stack for these.
-            if (
+            # Also pop the stack for all of these.
+            while (
                 self.stack
                 and not self.stack[-1].seen_open_brace
                 and isinstance(self.stack[-1], _ClassInfo)
