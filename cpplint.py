@@ -3219,12 +3219,14 @@ class _MemInitListInfo(_WrapInfo):
 class _PreprocessorInfo:
     """Stores checkpoints of nesting stacks when #if/#else is seen."""
 
-    def __init__(self, stack_before_if):
+    def __init__(self, stack_before_if, open_parentheses_before_if=0):
         # The entire nesting stack before #if
         self.stack_before_if = stack_before_if
+        self.open_parentheses_before_if = open_parentheses_before_if
 
         # The entire nesting stack up to #else
         self.stack_before_else = []
+        self.open_parentheses_before_else = 0
 
         # Whether we have already seen #else or #elif
         self.seen_else = False
@@ -3257,6 +3259,9 @@ class NestingState:
         # Used to prevent false indentation detection when e.g. a function parameter is indented.
         # We can't use previous_stack_top, a shallow copy whose open_parentheses value is updated.
         self.previous_open_parentheses = 0
+
+        # Number of open parentheses at top level when self.stack is empty.
+        self.open_parentheses = 0
 
         # The last stack item we popped.
         self.popped_top: _BlockInfo | None = None
@@ -3377,6 +3382,8 @@ class NestingState:
         # Compensate for adding parentheses to the previous top block before this update
         if self.stack:
             self.stack[-1].open_parentheses -= parens_changed
+        else:
+            self.open_parentheses = max(0, self.open_parentheses - parens_changed)
         appendee.open_parentheses += parens_changed
 
         self.stack.append(appendee)
@@ -3405,7 +3412,9 @@ class NestingState:
         if re.match(r"^\s*#\s*(if|ifdef|ifndef)\b", line):
             # Beginning of #if block, save the nesting stack here.  The saved
             # stack will allow us to restore the parsing state in the #else case.
-            self.pp_stack.append(_PreprocessorInfo(copy.deepcopy(self.stack)))
+            self.pp_stack.append(
+                _PreprocessorInfo(copy.deepcopy(self.stack), self.open_parentheses)
+            )
         elif re.match(r"^\s*#\s*(else|elif)\b", line):
             # Beginning of #else block
             if self.pp_stack:
@@ -3415,9 +3424,11 @@ class NestingState:
                     # keep after the #endif.
                     self.pp_stack[-1].seen_else = True
                     self.pp_stack[-1].stack_before_else = copy.deepcopy(self.stack)
+                    self.pp_stack[-1].open_parentheses_before_else = self.open_parentheses
 
                 # Restore the stack to how it was before the #if
                 self.stack = copy.deepcopy(self.pp_stack[-1].stack_before_if)
+                self.open_parentheses = self.pp_stack[-1].open_parentheses_before_if
             else:
                 # TODO(google): unexpected #else, issue warning?
                 pass
@@ -3431,6 +3442,7 @@ class NestingState:
                     # Here we can just use a shallow copy since we are the last
                     # reference to it.
                     self.stack = self.pp_stack[-1].stack_before_else
+                    self.open_parentheses = self.pp_stack[-1].open_parentheses_before_else
                 # Drop the corresponding #if
                 self.pp_stack.pop()
             else:
@@ -3473,6 +3485,10 @@ class NestingState:
                 inner_block.inline_asm = _END_ASM
 
             return depth_change
+        if not re.match(r"^\s*#", line):
+            depth_change = line.count("(") - line.count(")")
+            self.open_parentheses = max(0, self.open_parentheses + depth_change)
+            return depth_change
         return 0
 
     def _ConsumeNamespace(self, line: str, linenum: int) -> str:
@@ -3495,6 +3511,9 @@ class NestingState:
                 break
 
             new_namespace = _NamespaceInfo(namespace_decl_match.group(1), linenum)
+            if not self.stack and self.open_parentheses:
+                new_namespace.open_parentheses = self.open_parentheses
+                self.open_parentheses = 0
             self.stack.append(new_namespace)
 
             line = namespace_decl_match.group(2)
@@ -3624,13 +3643,11 @@ class NestingState:
             # Similarly, if we haven't seen an opening brace yet, but we
             # already saw a closing parenthesis, then these are probably
             # function arguments with extra "class" or "struct" keywords.
-            # Also pop the stack for all of these, but keep a derived class
-            # header whose base list contains a parenthesized macro.
-            while (
+            # Also pop these stack for these.
+            if (
                 self.stack
                 and not self.stack[-1].seen_open_brace
                 and isinstance(self.stack[-1], _ClassInfo)
-                and not self.stack[-1].is_derived
             ):
                 self._Pop()
         else:  # token == '}'
@@ -3662,6 +3679,7 @@ class NestingState:
             self.previous_open_parentheses = self.stack[-1].open_parentheses
         else:
             self.previous_stack_top = None
+            self.previous_open_parentheses = self.open_parentheses
 
         # Update pp_stack
         self.UpdatePreprocessor(line)
@@ -3684,7 +3702,10 @@ class NestingState:
             r"(.*)$",
             line,
         )
-        if class_decl_match and (not self.stack or self.stack[-1].open_parentheses == 0):
+        if class_decl_match and (
+            (not self.stack and self.previous_open_parentheses == 0)
+            or (self.stack and self.stack[-1].open_parentheses == 0)
+        ):
             # We do not want to accept classes that are actually template arguments:
             #   template <class Ignore1,
             #             class Ignore2 = Default<Args>,
@@ -3696,11 +3717,13 @@ class NestingState:
             # template argument list.
             end_declaration = len(class_decl_match.group(1))
             if not self.InTemplateArgumentList(clean_lines, linenum, end_declaration):
-                self.stack.append(
-                    _ClassInfo(
-                        class_decl_match.group(3), class_decl_match.group(2), clean_lines, linenum
-                    )
+                class_info = _ClassInfo(
+                    class_decl_match.group(3), class_decl_match.group(2), clean_lines, linenum
                 )
+                if not self.stack and self.open_parentheses:
+                    class_info.open_parentheses = self.open_parentheses
+                    self.open_parentheses = 0
+                self.stack.append(class_info)
                 line = class_decl_match.group(4)
 
         # If we have not yet seen the opening brace for the innermost block,
