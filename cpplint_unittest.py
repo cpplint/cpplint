@@ -4658,6 +4658,105 @@ class C {
             "",
         )
 
+    def testClassHeaderParentheses(self):
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result GET(int n) {
+  if (n) {
+    GET(n < 0);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result GET(int n) {
+  if (n) {
+    GET(n - 1);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define OPEN_CALL(name) \\
+    name(
+#define CLOSE_CALL() )
+class C {
+  public:
+  C(int);
+};""",
+            [
+                "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+                "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+            ],
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+DECLARE(
+class Packet {
+ public:
+  Packet(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result Make(int n) { if (
+    n > 0) {
+    Make(n - 1);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+namespace api { template <int> struct Event {}; }
+void Event(int);
+struct api::Event<true ? 1 : 2> Make() {
+  Event(42);
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C FINAL(int) {
+  public:
+  C(int);
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+class alignas(16) Packet {
+  public:
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+static int foo(
+    const struct bar* a,
+#if defined(X) && \\
+    defined(Y)
+    struct context* ctx,
+#endif
+    int count) {
+  return 0;
+}""",
+            "",
+        )
+
     def testConditionals(self):
         self.TestMultiLineLint(
             """
@@ -7355,6 +7454,76 @@ class TestNestingState:
         assert self.nesting_state.stack[1].name == "C"
         assert self.nesting_state.stack[1].seen_open_brace
         self.UpdateWithLines(["};", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testClassHeaderEdgeCases(self):
+        self.UpdateWithLines(
+            [
+                "struct Result GET(int n) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Result Make(int n) { if (",
+                "    n > 0) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["  }", "}"])
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 0
+
+        self.UpdateWithLines(
+            [
+                "struct api::Event<true ? 1 : 2> Make() {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "DECLARE(",
+                "class Packet {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Packet"
+        self.UpdateWithLines(["};", ")"])
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 0
+
+        self.UpdateWithLines(
+            [
+                "#define OPEN_CALL(name) \\",
+                "    name(",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo x; Call(",
+                "    struct A* a) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):
