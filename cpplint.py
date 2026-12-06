@@ -3028,8 +3028,7 @@ _RE_CLASS_HEADER_PAREN = re.compile(
 
 def _IsFunctionBodyClosingTail(clean_lines: CleansedLines, linenum: int, pos: int) -> bool:
     """Return True if text after a block's closing '}' looks like a function end."""
-    rest = clean_lines.elided[linenum][pos:].strip()
-    if rest:
+    if rest := clean_lines.elided[linenum][pos:].strip():
         return rest.startswith("catch")
     for j in range(linenum + 1, clean_lines.NumLines()):
         next_line = clean_lines.elided[j].strip()
