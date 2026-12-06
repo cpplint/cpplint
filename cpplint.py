@@ -3021,6 +3021,11 @@ class _ExternCInfo(_BlockInfo):
         _BlockInfo.__init__(self, linenum, True)
 
 
+_RE_CLASS_HEADER_PAREN = re.compile(
+    r"(?:^|[^:\w])(?:[A-Z_][A-Z0-9_]*|alignas|__attribute__|__declspec|requires)\s*$"
+)
+
+
 class _ClassInfo(_BlockInfo):
     """Stores information about a class."""
 
@@ -3028,6 +3033,7 @@ class _ClassInfo(_BlockInfo):
         _BlockInfo.__init__(self, linenum, False)
         self.name = name
         self.is_derived = False
+        self.header_macro_paren: bool | None = None
         self.check_namespace_indentation = True
         if class_or_struct == "struct":
             self.access = "public"
@@ -3054,10 +3060,32 @@ class _ClassInfo(_BlockInfo):
                 self.last_line = i
                 break
 
-    def CheckBegin(self, filename, clean_lines, linenum, error):
-        # Look for a bare ':'
-        if re.search("(^|[^:]):($|[^:])", clean_lines.elided[linenum]):
-            self.is_derived = True
+    def UpdateHeaderState(self, header_line: str, initial_paren_depth: int):
+        """Track derived-class ':' and header macro/attribute '(' before '{'."""
+        depth = initial_paren_depth
+        line_len = len(header_line)
+        for idx, ch in enumerate(header_line):
+            if ch == "(":
+                if depth == 0 and not self.is_derived and self.header_macro_paren is not False:
+                    self.header_macro_paren = bool(_RE_CLASS_HEADER_PAREN.search(header_line[:idx]))
+                depth += 1
+            elif ch == ")":
+                depth = max(0, depth - 1)
+            elif ch == ":" and depth == 0:
+                if (idx == 0 or header_line[idx - 1] != ":") and (
+                    idx + 1 == line_len or header_line[idx + 1] != ":"
+                ):
+                    self.is_derived = True
+            elif ch in ("{", ";") and depth == 0:
+                break
+
+    def ShouldPopOnCloseParen(self) -> bool:
+        """Return whether ')' before '{' should pop this tentative class entry."""
+        if self.open_parentheses < 0:
+            return True
+        if self.open_parentheses > 0:
+            return False
+        return not (self.is_derived or self.header_macro_paren)
 
     def CheckEnd(self, filename, clean_lines, linenum, error):
         # If there is a DISALLOW macro, it should appear near the end of
@@ -3383,7 +3411,7 @@ class NestingState:
         if self.stack:
             self.stack[-1].open_parentheses -= parens_changed
         else:
-            self.open_parentheses = max(0, self.open_parentheses - parens_changed)
+            self.open_parentheses = self.previous_open_parentheses
         appendee.open_parentheses += parens_changed
 
         self.stack.append(appendee)
@@ -3452,8 +3480,13 @@ class NestingState:
     def _Pop(self):
         """Pop the innermost state (top of the stack) and remember the popped item."""
         self.popped_top = self.stack.pop()
-        if not self.stack and self.popped_top.open_parentheses < 0:
-            self.open_parentheses = max(0, self.open_parentheses + self.popped_top.open_parentheses)
+        if self.popped_top.open_parentheses < 0:
+            if self.stack:
+                self.stack[-1].open_parentheses += self.popped_top.open_parentheses
+            else:
+                self.open_parentheses = max(
+                    0, self.open_parentheses + self.popped_top.open_parentheses
+                )
 
     def _ChangeParentheses(self, line: str) -> int:
         """
@@ -3493,12 +3526,13 @@ class NestingState:
             return depth_change
         return 0
 
-    def _ConsumeNamespace(self, line: str, linenum: int) -> str:
+    def _ConsumeNamespace(self, line: str, linenum: int, parens_changed: int) -> str:
         """
         Match start of namespace, append to stack, and consume line
         Args:
             line: Line to check and consume
             linenum: Line number of the line to check
+            parens_changed: The number of parentheses opened on this line.
 
         Returns:
         Consumed line
@@ -3513,10 +3547,7 @@ class NestingState:
                 break
 
             new_namespace = _NamespaceInfo(namespace_decl_match.group(1), linenum)
-            if not self.stack and self.open_parentheses:
-                new_namespace.open_parentheses = self.open_parentheses
-                self.open_parentheses = 0
-            self.stack.append(new_namespace)
+            self._BequeathParensAndAppend(new_namespace, parens_changed)
 
             line = namespace_decl_match.group(2)
             if line.find("{") != -1:
@@ -3644,12 +3675,14 @@ class NestingState:
         elif token == ")":
             # Similarly, if we haven't seen an opening brace yet, but we
             # already saw a closing parenthesis, then these are probably
-            # function arguments with extra "class" or "struct" keywords.
-            # Also pop these stack for these.
+            # function arguments or return types with extra "class" or
+            # "struct" keywords.  Pop the stack for these, but keep real
+            # class headers whose base list or decorator macro uses parens.
             if (
                 self.stack
                 and not self.stack[-1].seen_open_brace
                 and isinstance(self.stack[-1], _ClassInfo)
+                and self.stack[-1].ShouldPopOnCloseParen()
             ):
                 self._Pop()
         else:  # token == '}'
@@ -3691,22 +3724,24 @@ class NestingState:
         # Consume namespace declaration at the beginning of the line.  Do
         # this in a loop so that we catch same line declarations like this:
         #   namespace proto2 { namespace bridge { class MessageSet; } }
-        line = self._ConsumeNamespace(line, linenum)
+        line = self._ConsumeNamespace(line, linenum, parens_changed)
 
         # Look for a class declaration in whatever is left of the line
         # after parsing namespaces.  The regexp accounts for decorated classes
         # such as in:
         #   class LOCKABLE API Object {
         #   };
+        header_line = line
         class_decl_match = re.match(
             r"^(\s*(?:template\s*<[\w\s<>,:=]*>\s*)?"
             r"(class|struct)\s+(?:[a-zA-Z0-9_]+\s+)*(\w+(?:::\w+)*))"
             r"(.*)$",
             line,
         )
-        if class_decl_match and (
-            (not self.stack and self.previous_open_parentheses == 0)
-            or (self.stack and self.stack[-1].open_parentheses == 0)
+        if (
+            class_decl_match
+            and self.previous_open_parentheses <= 0
+            and not re.match(r"^\s*[*&]", class_decl_match.group(4))
         ):
             # We do not want to accept classes that are actually template arguments:
             #   template <class Ignore1,
@@ -3722,15 +3757,19 @@ class NestingState:
                 class_info = _ClassInfo(
                     class_decl_match.group(3), class_decl_match.group(2), clean_lines, linenum
                 )
-                if not self.stack and self.open_parentheses:
-                    class_info.open_parentheses = self.open_parentheses
-                    self.open_parentheses = 0
-                self.stack.append(class_info)
+                self._BequeathParensAndAppend(class_info, parens_changed)
                 line = class_decl_match.group(4)
 
         # If we have not yet seen the opening brace for the innermost block,
         # run checks here.
         if not self.SeenOpenBrace():
+            if isinstance(self.stack[-1], _ClassInfo):
+                initial_paren_depth = (
+                    0
+                    if self.stack[-1].starting_linenum == linenum
+                    else max(0, self.previous_open_parentheses)
+                )
+                self.stack[-1].UpdateHeaderState(header_line, initial_paren_depth)
             self.stack[-1].CheckBegin(filename, clean_lines, linenum, error)
 
         # Update access control if we are directly inside a class/struct

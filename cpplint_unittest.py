@@ -4538,10 +4538,49 @@ class Derived : public BASE(
         )
         self.TestMultiLineLint(
             """
+class Derived : public BASE(
+    struct A,
+    int) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+namespace ns {
+class Derived : public BASE(
+    struct A,
+    int) {
+  public:
+};
+}  // namespace ns""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+class Derived : public OUTER(
+    INNER(int),
+    int) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
 #define FINAL(...) final
 class C
     FINAL(
         struct A) {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C
+    FINAL(
+        int) {
   public:
 };""",
             "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
@@ -7182,11 +7221,55 @@ class TestNestingState:
         self.UpdateWithLines(["};"])
         assert len(self.nesting_state.stack) == 0
 
+    def testClassHeaderParentheses(self):
+        self.UpdateWithLines(
+            [
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    int) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Derived"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "namespace ns {",
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    int) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        assert self.nesting_state.stack[1].name == "Derived"
+        assert self.nesting_state.stack[1].seen_open_brace
+        self.UpdateWithLines(["};", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
         self.UpdateWithLines(
             [
                 "class C",
                 "    FINAL(",
                 "        struct A) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class C",
+                "    FINAL(",
+                "        int) {",
             ]
         )
         assert len(self.nesting_state.stack) == 1
@@ -7209,6 +7292,42 @@ class TestNestingState:
 
         self.UpdateWithLines(
             [
+                "namespace ns {",
+                "void Func(",
+                "    struct A* a) noexcept(true ? true : false) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert not isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        self.UpdateWithLines(["}", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo* Bar(",
+                "    struct A* a,",
+                "    int x) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo Bar(",
+                "    int (*fn)(int),",
+                "    int x = true ? 1 : 2) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
                 "auto value = Call([] {",
                 "  return 1;",
                 "});",
@@ -7220,6 +7339,22 @@ class TestNestingState:
         assert self.nesting_state.stack[0].name == "C"
         assert self.nesting_state.stack[0].seen_open_brace
         self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "namespace ns {",
+                "auto value = Call([] {",
+                "  return 1;",
+                "});",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        assert self.nesting_state.stack[1].name == "C"
+        assert self.nesting_state.stack[1].seen_open_brace
+        self.UpdateWithLines(["};", "}  // namespace ns"])
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):
