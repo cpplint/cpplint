@@ -3026,6 +3026,44 @@ _RE_CLASS_HEADER_PAREN = re.compile(
 )
 
 
+def _IsFunctionBodyClosingTail(clean_lines: CleansedLines, linenum: int, pos: int) -> bool:
+    """Return True if text after a block's closing '}' looks like a function end."""
+    rest = clean_lines.elided[linenum][pos:].strip()
+    if rest:
+        return rest.startswith("catch")
+    for j in range(linenum + 1, clean_lines.NumLines()):
+        next_line = clean_lines.elided[j].strip()
+        if next_line:
+            return not next_line.startswith((";", ")"))
+    return True
+
+
+def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
+    """Return True if the first '{' body starting at linenum closes like a function."""
+    seen_brace = False
+    depth = 0
+    paren_depth = 0
+    for i in range(linenum, clean_lines.NumLines()):
+        for idx, ch in enumerate(clean_lines.elided[i]):
+            if not seen_brace:
+                if ch == "(":
+                    paren_depth += 1
+                elif ch == ")":
+                    paren_depth = max(0, paren_depth - 1)
+                elif paren_depth == 0 and ch == ";":
+                    return False
+                elif paren_depth == 0 and ch == "{":
+                    seen_brace = True
+                    depth = 1
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return _IsFunctionBodyClosingTail(clean_lines, i, idx + 1)
+    return False
+
+
 class _ClassInfo(_BlockInfo):
     """Stores information about a class."""
 
@@ -3062,7 +3100,13 @@ class _ClassInfo(_BlockInfo):
                 break
 
     def UpdateHeaderState(
-        self, header_line: str, initial_paren_depth: int, *, allow_macro_paren: bool
+        self,
+        header_line: str,
+        initial_paren_depth: int,
+        *,
+        allow_macro_paren: bool,
+        clean_lines: CleansedLines | None = None,
+        linenum: int = 0,
     ):
         """Track derived-class ':' and header macro/attribute '(' before '{'."""
         depth = initial_paren_depth
@@ -3075,8 +3119,13 @@ class _ClassInfo(_BlockInfo):
                     and not self.is_derived
                     and self.header_macro_paren is not False
                 ):
-                    self.header_macro_paren = allow_macro_paren and bool(
-                        _RE_CLASS_HEADER_PAREN.search(header_line[:idx])
+                    self.header_macro_paren = (
+                        allow_macro_paren
+                        and bool(_RE_CLASS_HEADER_PAREN.search(header_line[:idx]))
+                        and not (
+                            clean_lines is not None
+                            and _ClosesLikeFunctionBody(clean_lines, linenum)
+                        )
                     )
                 depth += 1
             elif ch == ")":
@@ -3315,6 +3364,9 @@ class NestingState:
         # Stack of _PreprocessorInfo objects.
         self.pp_stack = []
 
+        # Cache for _IsPreprocessorLine() to avoid quadratic rescans on long macros.
+        self._pp_line_cache: tuple[CleansedLines, int, bool] | None = None
+
     def SeenOpenBrace(self):
         """Check if we have seen the opening brace for the innermost block.
 
@@ -3518,18 +3570,37 @@ class NestingState:
 
     def _IsPreprocessorLine(self, clean_lines: CleansedLines, linenum: int) -> bool:
         """Return True if linenum is a preprocessor directive or its continuation."""
-        while linenum > 0 and clean_lines.raw_lines[linenum - 1].rstrip().endswith("\\"):
-            linenum -= 1
-        return bool(re.match(r"^\s*#", clean_lines.elided[linenum]))
+        cache = self._pp_line_cache
+        if cache is not None and cache[0] is clean_lines:
+            if linenum == cache[1]:
+                return cache[2]
+            if linenum == cache[1] + 1:
+                if linenum > 0 and clean_lines.raw_lines[linenum - 1].rstrip().endswith("\\"):
+                    in_pp = cache[2]
+                else:
+                    in_pp = bool(re.match(r"^\s*#", clean_lines.elided[linenum]))
+                self._pp_line_cache = (clean_lines, linenum, in_pp)
+                return in_pp
+
+        start = linenum
+        while start > 0 and clean_lines.raw_lines[start - 1].rstrip().endswith("\\"):
+            start -= 1
+        in_pp = bool(re.match(r"^\s*#", clean_lines.elided[start]))
+        self._pp_line_cache = (clean_lines, linenum, in_pp)
+        return in_pp
 
     def _HasClassBodyBeforeParenOrComma(
         self, clean_lines: CleansedLines, linenum: int, pos: int
     ) -> bool:
         """Check whether a class/struct match inside parens opens a '{' body."""
         paren_depth = 0
+        angle_depth = 0
+        seen_colon = False
         while linenum < clean_lines.NumLines():
             line = clean_lines.elided[linenum]
-            for ch in line[pos:]:
+            line_len = len(line)
+            for idx in range(pos, line_len):
+                ch = line[idx]
                 if ch == "(":
                     paren_depth += 1
                 elif ch == ")":
@@ -3537,9 +3608,22 @@ class NestingState:
                         return False
                     paren_depth -= 1
                 elif paren_depth == 0:
-                    if ch == "{":
+                    if ch == "<":
+                        if (idx == 0 or line[idx - 1] != "<") and (
+                            idx + 1 == line_len or line[idx + 1] != "<"
+                        ):
+                            angle_depth += 1
+                    elif ch == ">":
+                        if idx == 0 or line[idx - 1] != "-":
+                            angle_depth = max(0, angle_depth - 1)
+                    elif ch == ":" and angle_depth == 0:
+                        if (idx == 0 or line[idx - 1] != ":") and (
+                            idx + 1 == line_len or line[idx + 1] != ":"
+                        ):
+                            seen_colon = True
+                    elif ch == "{":
                         return True
-                    if ch in (",", ";", "="):
+                    elif angle_depth == 0 and (ch in (";", "=") or (ch == "," and not seen_colon)):
                         return False
             linenum += 1
             pos = 0
@@ -3753,7 +3837,9 @@ class NestingState:
             # Perform end of block checks and pop the stack.
             if self.stack:
                 self.stack[-1].CheckEnd(filename, clean_lines, linenum, error)
-                self._Pop()
+                rest = line[searched.end(0) :]
+                rest_parens = rest.count("(") - rest.count(")")
+                self._PopWithRemainingParens(rest_parens)
         return line[searched.end(0) :]
 
     # TODO(google): Update() is too long, but we will refactor later.
@@ -3835,7 +3921,11 @@ class NestingState:
                     and GetIndentLevel(clean_lines.raw_lines[linenum]) > self.stack[-1].class_indent
                 )
                 self.stack[-1].UpdateHeaderState(
-                    header_line, initial_paren_depth, allow_macro_paren=allow_macro_paren
+                    header_line,
+                    initial_paren_depth,
+                    allow_macro_paren=allow_macro_paren,
+                    clean_lines=clean_lines,
+                    linenum=linenum,
                 )
             self.stack[-1].CheckBegin(filename, clean_lines, linenum, error)
 

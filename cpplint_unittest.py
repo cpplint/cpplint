@@ -4756,6 +4756,78 @@ static int foo(
 }""",
             "",
         )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+    GET(int n) {
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define ATTR(...)
+struct Foo
+    ATTR(16) {
+  public:
+} foo_instance;""",
+            "public: should be indented +1 space inside struct Foo  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+#define FINAL(...) final
+DECLARE(
+class C
+    FINAL(int) {
+  public:
+}
+)""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+namespace n {
+struct T {};
+void f() {
+  if (true) {
+  } else if (
+      true) {
+  }
+}
+void g(
+    struct T p,
+    int x);
+}  // namespace n""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+struct B1 {};
+struct B2 {};
+DECLARE(
+class C : public B1, public B2 {
+ public:
+  C(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+template <typename T, typename U> struct Base {};
+DECLARE(
+class C : public Base<int, int> {
+ public:
+  C(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
 
     def testConditionals(self):
         self.TestMultiLineLint(
@@ -7524,6 +7596,93 @@ class TestNestingState:
         assert len(self.nesting_state.stack) == 1
         assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
         self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testClassHeaderReviewRegressions(self):
+        self.UpdateWithLines(
+            [
+                "namespace n {",
+                "void f() {",
+                "  if (true) {",
+                "  } else if (",
+                "      true) {",
+                "  } else if (",
+                "      false) {",
+                "  }",
+                "}",
+                "void g(",
+                "    struct T p,",
+                "    int x);",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._NamespaceInfo)
+        assert self.nesting_state.stack[0].open_parentheses == 0
+        self.UpdateWithLines(["}  // namespace n"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "DECLARE(",
+                "class C : public B1, public B2 {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.UpdateWithLines(["};", ")"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "void Func(",
+                "    struct Bar<int, int> b,",
+                "    int x) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        clean_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        self.nesting_state.Update("test.cc", clean_lines, 0, self.error_collector)
+        self.nesting_state.Update("test.cc", clean_lines, 1, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.nesting_state.Update("test.cc", clean_lines, 2, self.error_collector)
+        self.nesting_state.Update("test.cc", clean_lines, 3, self.error_collector)
+        assert len(self.nesting_state.stack) == 0
+
+        macro_lines = ["#define BIG(x) \\"] + ["    (x) + \\"] * 20 + ["    (x)"]
+        macro_lines += ["int sum = (1 + \\", "    2);", "class AfterMacro {"]
+        macro_clean = cpplint.CleansedLines(macro_lines)
+        for i in range(macro_clean.NumLines()):
+            self.nesting_state.Update("test.cc", macro_clean, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "AfterMacro"
+        assert self.nesting_state._IsPreprocessorLine(macro_clean, 10)
+        assert self.nesting_state._IsPreprocessorLine(macro_clean, 10)
+        assert not self.nesting_state._IsPreprocessorLine(macro_clean, 23)
+        self.UpdateWithLines(["};"])
         assert len(self.nesting_state.stack) == 0
 
     def testPreprocessor(self):
