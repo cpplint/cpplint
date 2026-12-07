@@ -3024,6 +3024,21 @@ class _ExternCInfo(_BlockInfo):
 _RE_CLASS_HEADER_PAREN = re.compile(
     r"(?:^|[^:\w])(?:[A-Z_][A-Z0-9_]*|alignas|__attribute__|__declspec|requires)\s*$"
 )
+_RE_PP_IF = re.compile(r"^\s*#\s*if(?:n?def)?\b")
+_RE_PP_ELSE = re.compile(r"^\s*#\s*(?:else|elif(?:n?def)?)\b")
+_RE_PP_ENDIF = re.compile(r"^\s*#\s*endif\b")
+_RE_PP_DIRECTIVE = re.compile(r"^\s*#")
+
+
+def _AdvanceBodyScanPreprocessor(line: str, skip_depth: int) -> int:
+    """Update skipped preprocessor branch depth for _ClosesLikeFunctionBody."""
+    if _RE_PP_IF.match(line):
+        return skip_depth + 1 if skip_depth else 0
+    if _RE_PP_ELSE.match(line):
+        return skip_depth or 1
+    if _RE_PP_ENDIF.match(line):
+        return max(0, skip_depth - 1)
+    return skip_depth
 
 
 def _IsFunctionBodyClosingTail(clean_lines: CleansedLines, linenum: int, pos: int) -> bool:
@@ -3042,8 +3057,20 @@ def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
     seen_brace = False
     depth = 0
     paren_depth = 0
+    skip_depth = 0
+    in_pp = False
     for i in range(linenum, clean_lines.NumLines()):
-        for idx, ch in enumerate(clean_lines.elided[i]):
+        line = clean_lines.elided[i]
+        if in_pp:
+            in_pp = clean_lines.raw_lines[i].rstrip().endswith("\\")
+            continue
+        if _RE_PP_DIRECTIVE.match(line):
+            skip_depth = _AdvanceBodyScanPreprocessor(line, skip_depth)
+            in_pp = clean_lines.raw_lines[i].rstrip().endswith("\\")
+            continue
+        if skip_depth:
+            continue
+        for idx, ch in enumerate(line):
             if not seen_brace:
                 if ch == "(":
                     paren_depth += 1
@@ -3506,13 +3533,13 @@ class NestingState:
         Args:
           line: current line to check.
         """
-        if re.match(r"^\s*#\s*(if|ifdef|ifndef)\b", line):
+        if _RE_PP_IF.match(line):
             # Beginning of #if block, save the nesting stack here.  The saved
             # stack will allow us to restore the parsing state in the #else case.
             self.pp_stack.append(
                 _PreprocessorInfo(copy.deepcopy(self.stack), self.open_parentheses)
             )
-        elif re.match(r"^\s*#\s*(else|elif)\b", line):
+        elif _RE_PP_ELSE.match(line):
             # Beginning of #else block
             if self.pp_stack:
                 if not self.pp_stack[-1].seen_else:
@@ -3529,7 +3556,7 @@ class NestingState:
             else:
                 # TODO(google): unexpected #else, issue warning?
                 pass
-        elif re.match(r"^\s*#\s*endif\b", line):
+        elif _RE_PP_ENDIF.match(line):
             # End of #if or #else blocks.
             if self.pp_stack:
                 # If we saw an #else, we will need to restore the nesting
