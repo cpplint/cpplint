@@ -6946,7 +6946,7 @@ _HEADERS_MAYBE_TEMPLATES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "transform",
         ),
     ),
-    ("<utility>", ("forward", "make_pair", "move", "swap")),
+    ("<utility>", ("make_pair", "move", "swap")),
 )
 
 # Non templated types or global objects
@@ -7018,6 +7018,10 @@ for _header, _templates in _HEADERS_MAYBE_TEMPLATES:
         for _template in _templates
     )
 
+# std::forward requires an explicit template argument.
+_re_pattern_headers_maybe_templates.append(
+    (re.compile(r"(\bstd::|[^>.:]|^)\bforward<[^;]+?>\(\s*[^)\s]"), "forward", "<utility>")
+)
 # Often overloaded, only check if fully qualified.
 # Match 'std::map<type>(...)', but not 'map<type>(...)''
 _re_pattern_headers_maybe_templates.append(

@@ -1281,6 +1281,16 @@ class TestCpplint(CpplintTestBase):
             "Add #include <algorithm> for min  [build/include_what_you_use] [4]",
         )
         self.TestIncludeWhatYouUse("int max(0), copy(max), min();", "")
+        self.TestIncludeWhatYouUse("class C { void forward(int value); };", "")
+        self.TestIncludeWhatYouUse("void f(int x) { forward(x); }", "")
+        self.TestIncludeWhatYouUse("return forward < limit && limit > (lower + 1);", "")
+        self.TestIncludeWhatYouUse("forward<int>();", "")
+        self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
+        for call in ("std::forward<T>(x);", "forward<T>(x);", "std::forward< Box<T>& >( x );"):
+            self.TestIncludeWhatYouUse(
+                call,
+                "Add #include <utility> for forward  [build/include_what_you_use] [4]",
+            )
         self.TestIncludeWhatYouUse(
             'cout << "hello world" << endl;',
             "Add #include <iostream> for cout  [build/include_what_you_use] [4]",
