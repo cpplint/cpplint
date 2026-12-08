@@ -5856,13 +5856,39 @@ func2();""",
             cpplint._repository = None
             cpplint._root = None
 
-    def testBuildInclude(self):
+    def testBuildInclude(self, tmp_path):
         # Test that include statements have slashes in them.
-        self.TestLint(
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+        root_source = repo / "foo.cc"
+        root_source.write_text("")
+        root_header = repo / "foo.h"
+        root_header.write_text("")
+        source_dir = repo / "src"
+        source_dir.mkdir()
+        nested_source = source_dir / "foo.cc"
+        nested_source.write_text("")
+        same_dir_header = source_dir / "utils.hpp"
+        same_dir_header.write_text("")
+
+        self.TestLanguageRulesCheck(
+            str(root_source),
+            '#include "foo.h"',
+            "",
+        )
+        self.TestLanguageRulesCheck(
+            str(nested_source),
+            '#include "utils.hpp"',
+            "",
+        )
+        self.TestLanguageRulesCheck(
+            str(nested_source),
             '#include "foo.h"',
             "Include the directory when naming header files  [build/include_subdir] [4]",
         )
-        self.TestLint(
+        self.TestLanguageRulesCheck(
+            str(nested_source),
             '#include "bar.hh"',
             "Include the directory when naming header files  [build/include_subdir] [4]",
         )
@@ -5883,6 +5909,133 @@ func2();""",
         self.TestLint('#include "dir/foo..h"', "")
         self.TestLint('#include "Python.h"', "")
         self.TestLint('#include "lua.h"', "")
+
+    def testBuildIncludeSymlinkPath(self, tmp_path):
+        physical_dir = tmp_path / "physical"
+        (physical_dir / "child").mkdir(parents=True)
+        lexical_dir = tmp_path / "lexical"
+        lexical_dir.mkdir()
+        symlink = lexical_dir / "link"
+        try:
+            symlink.symlink_to(physical_dir / "child", target_is_directory=True)
+        except OSError as error:
+            pytest.skip(f"directory symlinks are unavailable: {error}")
+
+        source = physical_dir / "foo.cc"
+        source.write_text("")
+        source_path = symlink / ".." / source.name
+        try:
+            if not source_path.exists() or not os.path.samefile(source_path, source):
+                pytest.skip("directory symlink paths do not resolve '..' through the target")
+        except OSError as error:
+            pytest.skip(f"directory symlink parent traversal is unavailable: {error}")
+
+        same_dir_header = physical_dir / "utils.hpp"
+        same_dir_header.write_text("")
+        self.TestLanguageRulesCheck(str(source_path), '#include "utils.hpp"', "")
+
+        same_dir_header.unlink()
+        (lexical_dir / "utils.hpp").write_text("")
+        self.TestLanguageRulesCheck(
+            str(source_path),
+            '#include "utils.hpp"',
+            "Include the directory when naming header files  [build/include_subdir] [4]",
+        )
+
+    def _SetupSymlinkSourceDirs(self, tmp_path):
+        physical_dir = tmp_path / "physical"
+        physical_dir.mkdir()
+        real_source = physical_dir / "real.cc"
+        real_source.write_text("")
+
+        alias_dir = tmp_path / "alias"
+        alias_dir.mkdir()
+        alias_source = alias_dir / "main.cc"
+        return real_source, alias_source
+
+    @pytest.mark.parametrize(
+        ("header_dir", "expected"),
+        [
+            ("alias", ""),
+            (
+                "physical",
+                "Include the directory when naming header files  [build/include_subdir] [4]",
+            ),
+        ],
+    )
+    def testBuildIncludeSourceSymlink(self, tmp_path, header_dir, expected):
+        real_source, alias_source = self._SetupSymlinkSourceDirs(tmp_path)
+        try:
+            alias_source.symlink_to(real_source)
+        except OSError as error:
+            pytest.skip(f"file symlinks are unavailable: {error}")
+
+        (tmp_path / header_dir / "utils.hpp").write_text("")
+        self.TestLanguageRulesCheck(str(alias_source), '#include "utils.hpp"', expected)
+
+    @pytest.mark.parametrize(
+        ("header_dir", "expected"),
+        [
+            ("alias", ""),
+            (
+                "physical",
+                "Include the directory when naming header files  [build/include_subdir] [4]",
+            ),
+        ],
+    )
+    def testBuildIncludeSourceSymlinkDoesNotResolveFilename(
+        self, tmp_path, monkeypatch, header_dir, expected
+    ):
+        real_source, alias_source = self._SetupSymlinkSourceDirs(tmp_path)
+        alias_source.write_text("")
+
+        real_realpath = os.path.realpath
+
+        def fake_realpath(path):
+            if os.path.normcase(os.fspath(path)) == os.path.normcase(str(alias_source)):
+                return str(real_source)
+            return real_realpath(path)
+
+        monkeypatch.setattr(os.path, "realpath", fake_realpath)
+        (tmp_path / header_dir / "utils.hpp").write_text("")
+        self.TestLanguageRulesCheck(str(alias_source), '#include "utils.hpp"', expected)
+
+    def testBuildIncludeSymlinkAlias(self, tmp_path):
+        source = tmp_path / "self.h"
+        source.write_text("")
+        expected = "Include the directory when naming header files  [build/include_subdir] [4]"
+
+        symlink = tmp_path / "symlink.h"
+        try:
+            symlink.symlink_to(source)
+        except OSError as error:
+            pytest.skip(f"file symlinks are unavailable: {error}")
+        self.TestLanguageRulesCheck(str(source), '#include "symlink.h"', expected)
+
+    def testBuildIncludeHardlinkAlias(self, tmp_path):
+        source = tmp_path / "self.h"
+        source.write_text("")
+        expected = "Include the directory when naming header files  [build/include_subdir] [4]"
+        hardlink = tmp_path / "hardlink.h"
+        try:
+            os.link(source, hardlink)
+        except OSError as error:
+            pytest.skip(f"hard links are unavailable: {error}")
+        self.TestLanguageRulesCheck(str(source), '#include "hardlink.h"', expected)
+
+    def testBuildIncludeInvalidHeaderPath(self, tmp_path):
+        source = tmp_path / "source.cc"
+        source.write_text("")
+        self.TestLanguageRulesCheck(
+            str(source),
+            '#include "bad\x00.h"',
+            "Include the directory when naming header files  [build/include_subdir] [4]",
+        )
+
+    def testBuildIncludeInvalidNonHeaderPath(self, tmp_path):
+        source = tmp_path / "source.cc"
+        source.write_text("")
+        self.TestLanguageRulesCheck(str(source), '#include "bad\x00.txt"', "")
 
     def testHppInclude(self):
         code = "\n".join(["#include <vector>", "#include <boost/any.hpp>"])
