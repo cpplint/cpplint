@@ -4506,6 +4506,104 @@ class TestCpplint(CpplintTestBase):
         )
         self.TestMultiLineLint(
             """
+static int foo(const struct bar* a,
+               struct context* ctx,
+               struct nexthop** selected_nh,
+               unsigned int* count) {
+  if (a) {
+    return 1;
+  }
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+static int bar(const class Baz* a,
+               class Context* ctx,
+               class Nexthop** selected_nh,
+               unsigned int* count) {
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+class Derived : public BASE(
+    struct A,
+    struct B) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+class Derived : public BASE(
+    struct A,
+    int) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+namespace ns {
+class Derived : public BASE(
+    struct A,
+    int) {
+  public:
+};
+}  // namespace ns""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+class Derived : public OUTER(
+    INNER(int),
+    int) {
+  public:
+};""",
+            "public: should be indented +1 space inside class Derived  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C
+    FINAL(
+        struct A) {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C
+    FINAL(
+        int) {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+void Func(
+    struct A* a) noexcept(true ? true : false) {
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+auto value = Call([] {
+  return 1;
+});
+class C {
+  public:
+};""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
          template<typename E> class F {
         };""",
             "Closing brace should be aligned with beginning of class F  [whitespace/indent] [3]",
@@ -4558,6 +4656,287 @@ class TestCpplint(CpplintTestBase):
         static void Func() {
         }""",
             "",
+        )
+
+    def testClassHeaderParentheses(self):
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result GET(int n) {
+  if (n) {
+    GET(n < 0);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result GET(int n) {
+  if (n) {
+    GET(n - 1);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define OPEN_CALL(name) \\
+    name(
+#define CLOSE_CALL() )
+class C {
+  public:
+  C(int);
+};""",
+            [
+                "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+                "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+            ],
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+DECLARE(
+class Packet {
+ public:
+  Packet(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result {};
+struct Result Make(int n) { if (
+    n > 0) {
+    Make(n - 1);
+  }
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+namespace api { template <int> struct Event {}; }
+void Event(int);
+struct api::Event<true ? 1 : 2> Make() {
+  Event(42);
+  return {};
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define FINAL(...) final
+class C FINAL(int) {
+  public:
+  C(int);
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+class alignas(16) Packet {
+  public:
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+static int foo(
+    const struct bar* a,
+#if defined(X) && \\
+    defined(Y)
+    struct context* ctx,
+#endif
+    int count) {
+  return 0;
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+    GET(int n) {
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+    GET(int n) {
+#ifdef STRICT
+  if (n > 1) {
+#else
+  if (n > 0) {
+#endif
+    ++n;
+  }
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+    GET(int n) {
+#if defined(OUTER_A) || \\
+    defined(OUTER_B)
+#if INNER == 1
+  if (n > 2) {
+#elif INNER == 2
+  if (n > 1) {
+#elifdef INNER_3
+  if (n > 0) {
+#else
+  if (n >= 0) {
+#endif
+#else
+#ifdef FALLBACK_STRICT
+  if (n > 3) {
+#else
+  if (n > 4) {
+#endif
+#endif
+    ++n;
+  }
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+#ifdef FEATURE_A
+    GET(int n) {
+#else
+    GET_ALT(int n) {
+#endif
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+struct Result
+    GET(int n) {
+#define OPEN_BLOCK(x) \\
+  if (x) { \\
+    ++n;
+  Result(n + 1);
+  return Result(n);
+}""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+class C
+    MY_MACRO(1) {
+ public:
+#ifdef X
+  struct Inner {
+#else
+  struct Inner : public Base {
+#endif
+    int v;
+  };
+  C(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+class C
+    MY_MACRO(1) {
+ public:
+  void f(int n) {
+    if (n > 0) {
+      ++n;
+#ifdef X
+    }
+#else
+    }
+#endif
+  }
+  C(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define ATTR(...)
+struct Foo
+    ATTR(16) {
+  public:
+} foo_instance;""",
+            "public: should be indented +1 space inside struct Foo  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+#define FINAL(...) final
+DECLARE(
+class C
+    FINAL(int) {
+  public:
+}
+)""",
+            "public: should be indented +1 space inside class C  [whitespace/indent] [3]",
+        )
+        self.TestMultiLineLint(
+            """
+namespace n {
+struct T {};
+void f() {
+  if (true) {
+  } else if (
+      true) {
+  }
+}
+void g(
+    struct T p,
+    int x);
+}  // namespace n""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+struct B1 {};
+struct B2 {};
+DECLARE(
+class C : public B1, public B2 {
+ public:
+  C(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define DECLARE(...) __VA_ARGS__
+template <typename T, typename U> struct Base {};
+DECLARE(
+class C : public Base<int, int> {
+ public:
+  C(int);
+};
+)""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
         )
 
     def testConditionals(self):
@@ -7085,6 +7464,507 @@ class TestNestingState:
 
         self.UpdateWithLines(["}"])
         assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Func(const struct A* a,",
+                "                struct B* b,",
+                "                struct C* c,",
+                "                int d) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "static int Proto(const struct A* a,",
+                "                 struct B* b,",
+                "                 struct C* c,",
+                "                 int d);",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    struct B) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Derived"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testClassHeaderParentheses(self):
+        self.UpdateWithLines(
+            [
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    int) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Derived"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "namespace ns {",
+                "class Derived : public BASE(",
+                "    struct A,",
+                "    int) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        assert self.nesting_state.stack[1].name == "Derived"
+        assert self.nesting_state.stack[1].seen_open_brace
+        self.UpdateWithLines(["};", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class C",
+                "    FINAL(",
+                "        struct A) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "class C",
+                "    FINAL(",
+                "        int) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "void Func(",
+                "    struct A* a) noexcept(true ? true : false) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "namespace ns {",
+                "void Func(",
+                "    struct A* a) noexcept(true ? true : false) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert not isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        self.UpdateWithLines(["}", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo* Bar(",
+                "    struct A* a,",
+                "    int x) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo Bar(",
+                "    int (*fn)(int),",
+                "    int x = true ? 1 : 2) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "auto value = Call([] {",
+                "  return 1;",
+                "});",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        assert self.nesting_state.stack[0].seen_open_brace
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "namespace ns {",
+                "auto value = Call([] {",
+                "  return 1;",
+                "});",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert isinstance(self.nesting_state.stack[1], cpplint._ClassInfo)
+        assert self.nesting_state.stack[1].name == "C"
+        assert self.nesting_state.stack[1].seen_open_brace
+        self.UpdateWithLines(["};", "}  // namespace ns"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testClassHeaderEdgeCases(self):
+        self.UpdateWithLines(
+            [
+                "struct Result GET(int n) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Result Make(int n) { if (",
+                "    n > 0) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 2
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["  }", "}"])
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 0
+
+        self.UpdateWithLines(
+            [
+                "struct api::Event<true ? 1 : 2> Make() {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "DECLARE(",
+                "class Packet {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "Packet"
+        self.UpdateWithLines(["};", ")"])
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 0
+
+        self.UpdateWithLines(
+            [
+                "#define OPEN_CALL(name) \\",
+                "    name(",
+                "class C {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Foo x; Call(",
+                "    struct A* a) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testClassHeaderReviewRegressions(self):
+        self.UpdateWithLines(
+            [
+                "namespace n {",
+                "void f() {",
+                "  if (true) {",
+                "  } else if (",
+                "      true) {",
+                "  } else if (",
+                "      false) {",
+                "  }",
+                "}",
+                "void g(",
+                "    struct T p,",
+                "    int x);",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._NamespaceInfo)
+        assert self.nesting_state.stack[0].open_parentheses == 0
+        self.UpdateWithLines(["}  // namespace n"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "DECLARE(",
+                "class C : public B1, public B2 {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.UpdateWithLines(["};", ")"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "void Func(",
+                "    struct Bar<int, int> b,",
+                "    int x) {",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.UpdateWithLines(["}"])
+        assert len(self.nesting_state.stack) == 0
+
+        self.UpdateWithLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        clean_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        self.nesting_state.Update("test.cc", clean_lines, 0, self.error_collector)
+        self.nesting_state.Update("test.cc", clean_lines, 1, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.nesting_state.Update("test.cc", clean_lines, 2, self.error_collector)
+        self.nesting_state.Update("test.cc", clean_lines, 3, self.error_collector)
+        assert len(self.nesting_state.stack) == 0
+
+        macro_lines = ["#define BIG(x) \\"] + ["    (x) + \\"] * 20 + ["    (x)"]
+        macro_lines += ["int sum = (1 + \\", "    2);", "class AfterMacro {"]
+        macro_clean = cpplint.CleansedLines(macro_lines)
+        for i in range(macro_clean.NumLines()):
+            self.nesting_state.Update("test.cc", macro_clean, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "AfterMacro"
+        assert self.nesting_state._IsPreprocessorLine(macro_clean, 10)
+        assert self.nesting_state._IsPreprocessorLine(macro_clean, 10)
+        assert not self.nesting_state._IsPreprocessorLine(macro_clean, 23)
+        self.UpdateWithLines(["};"])
+        assert len(self.nesting_state.stack) == 0
+
+    def testUppercaseFunctionPreprocessorConditionals(self):
+        clean_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "#ifdef STRICT",
+                "  if (n > 1) {",
+                "#else",
+                "  if (n > 0) {",
+                "#endif",
+                "    ++n;",
+                "  }",
+                "  Result(n + 1);",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        for i in range(9):
+            self.nesting_state.Update("test.cc", clean_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        for i in range(9, clean_lines.NumLines()):
+            self.nesting_state.Update("test.cc", clean_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 0
+
+        nested_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "#if defined(OUTER_A) || \\",
+                "    defined(OUTER_B)",
+                "#if INNER == 1",
+                "  if (n > 2) {",
+                "#elif INNER == 2",
+                "  if (n > 1) {",
+                "#elifdef INNER_3",
+                "  if (n > 0) {",
+                "#else",
+                "  if (n >= 0) {",
+                "#endif",
+                "#else",
+                "#ifdef FALLBACK_STRICT",
+                "  if (n > 3) {",
+                "#else",
+                "  if (n > 4) {",
+                "#endif",
+                "#endif",
+                "    ++n;",
+                "  }",
+                "  Result(n + 1);",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        for i in range(nested_lines.NumLines() - 1):
+            self.nesting_state.Update("test.cc", nested_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.nesting_state.Update(
+            "test.cc", nested_lines, nested_lines.NumLines() - 1, self.error_collector
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        split_sig_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "#ifdef FEATURE_A",
+                "    GET(int n) {",
+                "#else",
+                "    GET_ALT(int n) {",
+                "#endif",
+                "  Result(n + 1);",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        for i in range(split_sig_lines.NumLines() - 1):
+            self.nesting_state.Update("test.cc", split_sig_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.nesting_state.Update(
+            "test.cc", split_sig_lines, split_sig_lines.NumLines() - 1, self.error_collector
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        class_lines = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                " public:",
+                "  void f(int n) {",
+                "#ifdef X",
+                "    if (n > 1) {",
+                "#else",
+                "    if (n > 0) {",
+                "#endif",
+                "      ++n;",
+                "    }",
+                "  }",
+                "  C(int);",
+                "};",
+            ]
+        )
+        for i in range(class_lines.NumLines() - 1):
+            self.nesting_state.Update("test.cc", class_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.nesting_state.Update(
+            "test.cc", class_lines, class_lines.NumLines() - 1, self.error_collector
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        class_close_branch_lines = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                " public:",
+                "  void f(int n) {",
+                "    if (n > 0) {",
+                "      ++n;",
+                "#ifdef X",
+                "    }",
+                "#else",
+                "    }",
+                "#endif",
+                "  }",
+                "  C(int);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(class_close_branch_lines, 1)
+        for i in range(class_close_branch_lines.NumLines() - 1):
+            self.nesting_state.Update("test.cc", class_close_branch_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        assert self.nesting_state.stack[0].name == "C"
+        self.nesting_state.Update(
+            "test.cc",
+            class_close_branch_lines,
+            class_close_branch_lines.NumLines() - 1,
+            self.error_collector,
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        define_func_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "#define OPEN_BLOCK(x) \\",
+                "  if (x) { \\",
+                "    ++n;",
+                "  Result(n + 1);",
+                "  return Result(n);",
+                "}",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(define_func_lines, 1)
+
+        define_class_lines = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                "#define OPEN_BLOCK(x) \\",
+                "  if (x) {",
+                "  int x;",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(define_class_lines, 1)
 
     def testPreprocessor(self):
         assert len(self.nesting_state.pp_stack) == 0
