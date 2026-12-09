@@ -1287,11 +1287,16 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("forward<int>();", "")
         self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
         self.TestIncludeWhatYouUse("return forward<x; other<int>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<x && other<int>(x);", "")
         for call in (
             "std::forward<T>(x);",
             "forward<T>(x);",
             "std::forward< Box<T>& >( x );",
             "return std::forward<decltype([] { return 1; }())>(n);",
+            "return std::forward<Tag<1 < 2>>(x);",
+            "return std::forward<Tag<(1 < 2)>>(x);",
+            "return std::forward<Tag<1 << 2>>(x);",
+            "return std::forward<Box2 < int >>(x);",
         ):
             self.TestIncludeWhatYouUse(
                 call,

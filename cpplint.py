@@ -2257,6 +2257,9 @@ def FindEndOfExpressionInLine(line, startpos, stack):
             elif i > 0 and re.search(r"\boperator\s*$", line[0:i]):
                 # operator<, don't add to stack
                 continue
+            elif stack and not line.startswith("<<", i) and re.search(r"\b[0-9]\w*\s*$", line[:i]):
+                # In Tag<1 < 2>, the literal cannot name a template.
+                continue
             else:
                 # Tentative start of template argument list
                 stack.append("<")
