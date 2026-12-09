@@ -1287,6 +1287,7 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("forward<int>();", "")
         self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
         self.TestIncludeWhatYouUse("return forward<x; other<int>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<flag<a < b>; return value<int> > (x);", "")
         self.TestIncludeWhatYouUse("return forward<x && other<int>(x);", "")
         self.TestIncludeWhatYouUse("return forward<1 < 2 > (x);", "")
         self.TestIncludeWhatYouUse("return forward< -.5 < 2 > (x);", "")
@@ -1300,6 +1301,12 @@ class TestCpplint(CpplintTestBase):
             "return std::forward<Tag<1 < 2>>(x);",
             "return std::forward<Tag<(1 < 2)>>(x);",
             "return std::forward<Tag<1 << 2>>(x);",
+            "return std::forward<Tag<a < b>>(x);",
+            "return std::forward<Tag<(a < b)>>(x);",
+            "return forward<Tag<a < b>&>(x);",
+            "return std::forward<Outer<Tag<a < b>>>(x);",
+            "return std::forward<Ts...>(x);",
+            "return std::forward<Tag<a < Ns>...>(x);",
             "return std::forward<Box2 < int >>(x);",
         ):
             self.TestIncludeWhatYouUse(

@@ -2228,14 +2228,13 @@ class CleansedLines:
         return collapsed
 
 
-def FindEndOfExpressionInLine(line, startpos, stack, *, type_argument=False):
+def FindEndOfExpressionInLine(line, startpos, stack):
     """Find the position just after the end of current parenthesized expression.
 
     Args:
       line: a CleansedLines line.
       startpos: start searching at this position.
       stack: nesting stack at startpos.
-      type_argument: the outer angle brackets must enclose a type-id.
 
     Returns:
       On finding matching end: (index just after matching end, None)
@@ -2257,12 +2256,6 @@ def FindEndOfExpressionInLine(line, startpos, stack, *, type_argument=False):
                         return (-1, None)
             elif i > 0 and re.search(r"\boperator\s*$", line[0:i]):
                 # operator<, don't add to stack
-                continue
-            elif stack and not line.startswith("<<", i) and re.search(r"\b[0-9]\w*\s*$", line[:i]):
-                # In Tag<1 < 2>, the literal cannot name a template.
-                if type_argument and len(stack) == 1:
-                    # A comparison can occur inside a type, but not as the type itself.
-                    return (-1, None)
                 continue
             else:
                 # Tentative start of template argument list
@@ -7125,8 +7118,40 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
-# std::forward takes a type, so a leading number or sign indicates a comparison.
-_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<(?![<=>]|\s*[0-9.+-])")
+_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<")
+# A type starts with a name, possibly qualified or followed by a declarator.
+_RE_FORWARD_TYPE_HEAD = re.compile(r"\s*(?:::|[^\W\d])[\w:\s]*(<(?![<=])|\.\.\.|[>(\[*&])")
+_RE_NESTED_TYPE_END = re.compile(
+    r">\s*(?:(?:const\b|volatile\b|::\s*\w+|\.\.\.|[*&])\s*)*>\s*\(\s*[^)\s]"
+)
+
+
+def _IsForwardCall(line, opening):
+    type_head = _RE_FORWARD_TYPE_HEAD.match(line, opening + 1)
+    if not type_head:
+        return False
+    end, _ = FindEndOfExpressionInLine(line, opening, [])
+    if end != -1:
+        return re.match(r"\s*\(\s*[^)\s]", line[end:]) is not None
+
+    # A comparison in a nested type such as Tag<a < b> can leave an extra
+    # '<' on the stack. Look for the nested type's end and the outer call.
+    if type_head.group(1) != "<":
+        return False
+    pos = type_head.end()
+    while pos < len(line):
+        char = line[pos]
+        if char in "([{":
+            pos, _ = FindEndOfExpressionInLine(line, pos, [])
+            if pos == -1:
+                return False
+        elif char in ")]};":
+            return False
+        elif char == ">" and _RE_NESTED_TYPE_END.match(line, pos):
+            return True
+        else:
+            pos += 1
+    return False
 
 
 def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=codecs):
@@ -7176,8 +7201,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
 
         # std::forward needs an explicit type, which may contain a lambda body.
         for match in _RE_FORWARD_TEMPLATE.finditer(line):
-            end, _ = FindEndOfExpressionInLine(line, match.end() - 1, [], type_argument=True)
-            if end != -1 and re.match(r"\s*\(\s*[^)\s]", line[end:]):
+            if _IsForwardCall(line, match.end() - 1):
                 required["<utility>"] = (linenum, "forward")
                 break
 
