@@ -1281,6 +1281,38 @@ class TestCpplint(CpplintTestBase):
             "Add #include <algorithm> for min  [build/include_what_you_use] [4]",
         )
         self.TestIncludeWhatYouUse("int max(0), copy(max), min();", "")
+        self.TestIncludeWhatYouUse("class C { void forward(int value); };", "")
+        self.TestIncludeWhatYouUse("void f(int x) { forward(x); }", "")
+        self.TestIncludeWhatYouUse("return forward < limit && limit > (lower + 1);", "")
+        self.TestIncludeWhatYouUse("forward<int>();", "")
+        self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<x; other<int>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<flag<a < b>; return value<int> > (x);", "")
+        self.TestIncludeWhatYouUse("return forward<x && other<int>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<1 < 2 > (x);", "")
+        self.TestIncludeWhatYouUse("return forward< -.5 < 2 > (x);", "")
+        self.TestIncludeWhatYouUse("return forward<x + 1 < 2 > (x);", "")
+        self.TestIncludeWhatYouUse("return forward<x + 1 < 2 >> (x);", "")
+        for call in (
+            "std::forward<T>(x);",
+            "forward<T>(x);",
+            "std::forward< Box<T>& >( x );",
+            "return std::forward<decltype([] { return 1; }())>(n);",
+            "return std::forward<Tag<1 < 2>>(x);",
+            "return std::forward<Tag<(1 < 2)>>(x);",
+            "return std::forward<Tag<1 << 2>>(x);",
+            "return std::forward<Tag<a < b>>(x);",
+            "return std::forward<Tag<(a < b)>>(x);",
+            "return forward<Tag<a < b>&>(x);",
+            "return std::forward<Outer<Tag<a < b>>>(x);",
+            "return std::forward<Ts...>(x);",
+            "return std::forward<Tag<a < Ns>...>(x);",
+            "return std::forward<Box2 < int >>(x);",
+        ):
+            self.TestIncludeWhatYouUse(
+                call,
+                "Add #include <utility> for forward  [build/include_what_you_use] [4]",
+            )
         self.TestIncludeWhatYouUse(
             'cout << "hello world" << endl;',
             "Add #include <iostream> for cout  [build/include_what_you_use] [4]",

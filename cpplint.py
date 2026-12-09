@@ -6946,7 +6946,7 @@ _HEADERS_MAYBE_TEMPLATES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "transform",
         ),
     ),
-    ("<utility>", ("forward", "make_pair", "move", "swap")),
+    ("<utility>", ("make_pair", "move", "swap")),
 )
 
 # Non templated types or global objects
@@ -7118,6 +7118,42 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
+_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<")
+# A type starts with a name, possibly qualified or followed by a declarator.
+_RE_FORWARD_TYPE_HEAD = re.compile(r"\s*(?:::|[^\W\d])[\w:\s]*(<(?![<=])|\.\.\.|[>(\[*&])")
+_RE_NESTED_TYPE_END = re.compile(
+    r">\s*(?:(?:const\b|volatile\b|::\s*\w+|\.\.\.|[*&])\s*)*>\s*\(\s*[^)\s]"
+)
+
+
+def _IsForwardCall(line, opening):
+    type_head = _RE_FORWARD_TYPE_HEAD.match(line, opening + 1)
+    if not type_head:
+        return False
+    end, _ = FindEndOfExpressionInLine(line, opening, [])
+    if end != -1:
+        return re.match(r"\s*\(\s*[^)\s]", line[end:]) is not None
+
+    # A comparison in a nested type such as Tag<a < b> can leave an extra
+    # '<' on the stack. Look for the nested type's end and the outer call.
+    if type_head.group(1) != "<":
+        return False
+    pos = type_head.end()
+    while pos < len(line):
+        char = line[pos]
+        if char in "([{":
+            pos, _ = FindEndOfExpressionInLine(line, pos, [])
+            if pos == -1:
+                return False
+        elif char in ")]};":
+            return False
+        elif char == ">" and _RE_NESTED_TYPE_END.match(line, pos):
+            return True
+        else:
+            pos += 1
+    return False
+
+
 def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=codecs):
     """Reports for missing stl includes.
 
@@ -7162,6 +7198,12 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         # The following function is just a speed up, no semantics are changed.
         if "<" not in line:  # Reduces the cpu time usage by skipping lines.
             continue
+
+        # std::forward needs an explicit type, which may contain a lambda body.
+        for match in _RE_FORWARD_TEMPLATE.finditer(line):
+            if _IsForwardCall(line, match.end() - 1):
+                required["<utility>"] = (linenum, "forward")
+                break
 
         for pattern, template, header in _re_pattern_templates:
             matched = pattern.search(line)
