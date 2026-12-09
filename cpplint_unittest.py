@@ -1288,6 +1288,8 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
         self.TestIncludeWhatYouUse("return forward<x; other<int>(x);", "")
         self.TestIncludeWhatYouUse("return forward<x && other<int>(x);", "")
+        self.TestIncludeWhatYouUse("return forward<1 < 2 > (x);", "")
+        self.TestIncludeWhatYouUse("return forward< -.5 < 2 > (x);", "")
         for call in (
             "std::forward<T>(x);",
             "forward<T>(x);",

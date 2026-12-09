@@ -7121,7 +7121,8 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
-_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<(?![<=>])")
+# std::forward takes a type, so a leading number or sign indicates a comparison.
+_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<(?![<=>]|\s*[0-9.+-])")
 
 
 def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=codecs):
