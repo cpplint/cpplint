@@ -2228,13 +2228,14 @@ class CleansedLines:
         return collapsed
 
 
-def FindEndOfExpressionInLine(line, startpos, stack):
+def FindEndOfExpressionInLine(line, startpos, stack, *, type_argument=False):
     """Find the position just after the end of current parenthesized expression.
 
     Args:
       line: a CleansedLines line.
       startpos: start searching at this position.
       stack: nesting stack at startpos.
+      type_argument: the outer angle brackets must enclose a type-id.
 
     Returns:
       On finding matching end: (index just after matching end, None)
@@ -2259,6 +2260,9 @@ def FindEndOfExpressionInLine(line, startpos, stack):
                 continue
             elif stack and not line.startswith("<<", i) and re.search(r"\b[0-9]\w*\s*$", line[:i]):
                 # In Tag<1 < 2>, the literal cannot name a template.
+                if type_argument and len(stack) == 1:
+                    # A comparison can occur inside a type, but not as the type itself.
+                    return (-1, None)
                 continue
             else:
                 # Tentative start of template argument list
@@ -7172,7 +7176,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
 
         # std::forward needs an explicit type, which may contain a lambda body.
         for match in _RE_FORWARD_TEMPLATE.finditer(line):
-            end, _ = FindEndOfExpressionInLine(line, match.end() - 1, [])
+            end, _ = FindEndOfExpressionInLine(line, match.end() - 1, [], type_argument=True)
             if end != -1 and re.match(r"\s*\(\s*[^)\s]", line[end:]):
                 required["<utility>"] = (linenum, "forward")
                 break
