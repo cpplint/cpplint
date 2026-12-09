@@ -7018,10 +7018,6 @@ for _header, _templates in _HEADERS_MAYBE_TEMPLATES:
         for _template in _templates
     )
 
-# std::forward requires an explicit template argument.
-_re_pattern_headers_maybe_templates.append(
-    (re.compile(r"(\bstd::|[^>.:]|^)\bforward<[^;]+?>\(\s*[^)\s]"), "forward", "<utility>")
-)
 # Often overloaded, only check if fully qualified.
 # Match 'std::map<type>(...)', but not 'map<type>(...)''
 _re_pattern_headers_maybe_templates.append(
@@ -7122,6 +7118,9 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
+_RE_FORWARD_TEMPLATE = re.compile(r"(?:\bstd::|[^>.:]|^)\bforward<(?![<=>])")
+
+
 def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=codecs):
     """Reports for missing stl includes.
 
@@ -7166,6 +7165,13 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         # The following function is just a speed up, no semantics are changed.
         if "<" not in line:  # Reduces the cpu time usage by skipping lines.
             continue
+
+        # std::forward needs an explicit type, which may contain a lambda body.
+        for match in _RE_FORWARD_TEMPLATE.finditer(line):
+            end, _ = FindEndOfExpressionInLine(line, match.end() - 1, [])
+            if end != -1 and re.match(r"\s*\(\s*[^)\s]", line[end:]):
+                required["<utility>"] = (linenum, "forward")
+                break
 
         for pattern, template, header in _re_pattern_templates:
             matched = pattern.search(line)

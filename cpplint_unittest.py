@@ -1286,7 +1286,13 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("return forward < limit && limit > (lower + 1);", "")
         self.TestIncludeWhatYouUse("forward<int>();", "")
         self.TestIncludeWhatYouUse("ns::forward<T>(x); obj.forward<T>(x); ptr->forward<T>(x);", "")
-        for call in ("std::forward<T>(x);", "forward<T>(x);", "std::forward< Box<T>& >( x );"):
+        self.TestIncludeWhatYouUse("return forward<x; other<int>(x);", "")
+        for call in (
+            "std::forward<T>(x);",
+            "forward<T>(x);",
+            "std::forward< Box<T>& >( x );",
+            "return std::forward<decltype([] { return 1; }())>(n);",
+        ):
             self.TestIncludeWhatYouUse(
                 call,
                 "Add #include <utility> for forward  [build/include_what_you_use] [4]",
