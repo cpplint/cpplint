@@ -1189,6 +1189,16 @@ class TestCpplint(CpplintTestBase):
                 == "Add #include <vector> for vector<>  [build/include_what_you_use] [4]"
             )
 
+    @pytest.mark.parametrize("directive", ["#else", "#elif OTHER"])
+    def testIncludeWhatYouUseConditional(self, directive):
+        use = "auto p = std::make_unique<int>();"
+        first = f"#ifdef FEATURE\n#include <memory>\n{use}\n{directive}\n"
+        self.TestIncludeWhatYouUse(first + "int p;\n#endif", "")
+        self.TestIncludeWhatYouUse(
+            first + use + "\n#endif",
+            "Add #include <memory> for make_unique<>  [build/include_what_you_use] [4]",
+        )
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>

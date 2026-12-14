@@ -5,6 +5,7 @@ Changelog
 TBA
 ===
 
+* Avoid IWYU warnings for headers included and used in the same branch before #else or #elif. (#297)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
 * Use path-aware prefix checks instead of deprecated os.path.commonprefix(). (#445)
