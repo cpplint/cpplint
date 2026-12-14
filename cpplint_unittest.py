@@ -1189,6 +1189,14 @@ class TestCpplint(CpplintTestBase):
                 == "Add #include <vector> for vector<>  [build/include_what_you_use] [4]"
             )
 
+    def testIncludeWhatYouUseStringView(self):
+        self.TestIncludeWhatYouUse(
+            "#include <string>\nstd::string_view name;",
+            "Add #include <string_view> for string_view  [build/include_what_you_use] [4]",
+        )
+        self.TestIncludeWhatYouUse("#include <string_view>\nstd::string_view name;", "")
+        self.TestIncludeWhatYouUse("absl::string_view name;", "")
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>

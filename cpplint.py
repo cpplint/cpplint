@@ -6953,6 +6953,7 @@ _HEADERS_MAYBE_TEMPLATES: tuple[tuple[str, tuple[str, ...]], ...] = (
 _HEADERS_TYPES_OR_OBJS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # String and others are special -- it is a non-templatized type in STL.
     ("<string>", ("string",)),
+    ("<string_view>", ("string_view",)),
     ("<iostream>", ("cin", "cout", "cerr", "clog", "wcin", "wcout", "wcerr", "wclog")),
     ("<cstdio>", ("FILE", "fpos_t")),
 )
