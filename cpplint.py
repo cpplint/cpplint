@@ -7143,8 +7143,14 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     # covered in the same branch should not become a file-wide requirement.
     local_headers = set()
 
+    def HasHeader(header, included):
+        stripped = header.strip('<>"')
+        return stripped in included or (
+            stripped.startswith("c") and stripped[1:] + ".h" in included
+        )
+
     def RequireHeader(header, linenum, item):
-        if header.strip('<>"') not in local_headers:
+        if not HasHeader(header, local_headers):
             required[header] = (linenum, item)
 
     for linenum in range(clean_lines.NumLines()):
@@ -7192,10 +7198,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     # All the lines have been processed, report the errors found.
     for header in sorted(required, key=required.__getitem__):
         template = required[header][1]
-        header_stripped = header.strip('<>"')
-        if header_stripped not in include_dict and not (
-            header_stripped[0] == "c" and (header_stripped[1:] + ".h") in include_dict
-        ):
+        if not HasHeader(header, include_dict):
             error(
                 filename,
                 required[header][0],

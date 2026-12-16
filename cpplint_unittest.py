@@ -1199,6 +1199,17 @@ class TestCpplint(CpplintTestBase):
             "Add #include <memory> for make_unique<>  [build/include_what_you_use] [4]",
         )
 
+    @pytest.mark.parametrize("directive", ["#else", "#elif OTHER"])
+    @pytest.mark.parametrize("header", ["stdio.h", "cstdio"])
+    def testIncludeWhatYouUseConditionalCHeader(self, directive, header):
+        use = 'void f() { printf("hello world"); }'
+        first = f"#ifdef FEATURE\n#include <{header}>\n{use}\n{directive}\n"
+        self.TestIncludeWhatYouUse(first + "void f() {}\n#endif", "")
+        self.TestIncludeWhatYouUse(
+            first + "FILE* stream;\n#endif",
+            "Add #include <cstdio> for FILE  [build/include_what_you_use] [4]",
+        )
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>
