@@ -5699,6 +5699,7 @@ def CheckStyle(filename, clean_lines, linenum, file_extension, nesting_state, er
 
 
 _RE_PATTERN_INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]*)[>"].*$')
+_RE_PATTERN_CONDITIONAL = re.compile(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b")
 # Matches the first component of a filename delimited by -s and _s. That is:
 #  _RE_FIRST_COMPONENT.match('foo').group(0) == 'foo'
 #  _RE_FIRST_COMPONENT.match('foo.cc').group(0) == 'foo'
@@ -6075,7 +6076,7 @@ def CheckLanguage(
 
     # Reset include state across preprocessor directives.  This is meant
     # to silence warnings for conditional includes.
-    match = re.match(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", line)
+    match = _RE_PATTERN_CONDITIONAL.match(line)
     if match:
         include_state.ResetSection(match.group(1))
 
@@ -7138,8 +7139,27 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     required = {}  # A map of header name to linenumber and the template entity.
     # Example of required: { '<functional>': (1219, 'less<>') }
 
+    # ResetSection discards includes at #else and #elif. A use already
+    # covered in the same branch should not become a file-wide requirement.
+    local_headers = set()
+
+    def HasHeader(header, included):
+        stripped = header.strip('<>"')
+        return stripped in included or (
+            stripped.startswith("c") and stripped[1:] + ".h" in included
+        )
+
+    def RequireHeader(header, linenum, item):
+        if not HasHeader(header, local_headers):
+            required[header] = (linenum, item)
+
     for linenum in range(clean_lines.NumLines()):
         line = clean_lines.elided[linenum]
+        if line.lstrip().startswith("#"):
+            if _RE_PATTERN_CONDITIONAL.match(line):
+                local_headers.clear()
+            elif include := _RE_PATTERN_INCLUDE.match(line):
+                local_headers.add(include.group(2))
         if not line or line[0] == "#":
             continue
 
@@ -7153,11 +7173,11 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
                 # (We check only the first match per line; good enough.)
                 prefix = line[: matched.start()]
                 if prefix.endswith("std::") or not prefix.endswith("::"):
-                    required[header] = (linenum, item)
+                    RequireHeader(header, linenum, item)
 
         for pattern, template, header in _re_pattern_headers_maybe_templates:
             if pattern.search(line):
-                required[header] = (linenum, template)
+                RequireHeader(header, linenum, template)
 
         # The following function is just a speed up, no semantics are changed.
         if "<" not in line:  # Reduces the cpu time usage by skipping lines.
@@ -7170,7 +7190,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
                 # (We check only the first match per line; good enough.)
                 prefix = line[: matched.start()]
                 if prefix.endswith("std::") or not prefix.endswith("::"):
-                    required[header] = (linenum, template)
+                    RequireHeader(header, linenum, template)
 
     # Let's flatten the include_state include_list and copy it into a dictionary.
     include_dict = dict([item for sublist in include_state.include_list for item in sublist])
@@ -7178,10 +7198,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     # All the lines have been processed, report the errors found.
     for header in sorted(required, key=required.__getitem__):
         template = required[header][1]
-        header_stripped = header.strip('<>"')
-        if header_stripped not in include_dict and not (
-            header_stripped[0] == "c" and (header_stripped[1:] + ".h") in include_dict
-        ):
+        if not HasHeader(header, include_dict):
             error(
                 filename,
                 required[header][0],
