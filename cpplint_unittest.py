@@ -1616,8 +1616,7 @@ class TestCpplint(CpplintTestBase):
             "",
         )
         self.TestMultiLineLint(
-            "int a = 0;  /* comment (with parens\n"
-            "               and more text */ int b = 0;",
+            "int a = 0;  /* comment (with parens\n               and more text */ int b = 0;",
             "",
         )
 
