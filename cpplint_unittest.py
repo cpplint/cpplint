@@ -1619,7 +1619,70 @@ class TestCpplint(CpplintTestBase):
             "int a = 0;  /* comment (with parens\n               and more text */ int b = 0;",
             "",
         )
-
+        # A /* inside a raw string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = R"(\n/* not a comment\n)";\nint a = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = R"xx(\n/* not a comment\n)xx"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # Escaped quotes must not hide a real comment, and a /* after an
+        # escaped quote inside a string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = "\\""; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "a\\" /* not a comment";\nint b = 0;',
+            "",
+        )
+        # // and /* inside a string literal do not hide a real comment.
+        self.TestMultiLineLint(
+            'const char* s = "http://x"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "/*"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # A single-line comment, or a comment closing on this line, does
+        # not hide a multi-line comment starting later on the same line.
+        self.TestMultiLineLint(
+            "int a = 0; /* one */ /* multi (x\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "/* one\nmore */ int a = 0; /* two (x\nmore */ int b = 0;",
+            "",
+        )
+        # A quote inside a character literal, and digit separators.
+        self.TestMultiLineLint(
+            "char c = '\"'; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 1'000; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # The closing line's indentation is kept for code after the
+        # comment, and a */ inside a string after the comment does not
+        # swallow the code before it.
+        lines = ["int a = 0; /* comment", "        more */ int b = 0;"]
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == ["int a = 0; /**/", "        /**/ int b = 0;"]
+        lines = [
+            "int a = 0; /* comment",
+            'more */ const char* s = "*/"; int b = 0;',
+        ]
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == [
+            "int a = 0; /**/",
+            '/**/ const char* s = "*/"; int b = 0;',
+        ]
+        assert error_collector.Results() == ""
     def testMultilineStrings(self):
         multiline_string_error_message = (
             'Multi-line string ("...") found.  This lint script doesn\'t '
