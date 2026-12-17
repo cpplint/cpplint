@@ -2048,9 +2048,17 @@ def CleanseRawStrings(raw_lines):
 def FindNextMultiLineCommentStart(lines, lineix):
     """Find the beginning marker for a multiline comment."""
     while lineix < len(lines):
-        if lines[lineix].strip().startswith("/*"):
-            # Only return this marker if the comment goes beyond this line
-            if lines[lineix].strip().find("*/", 2) < 0:
+        line = lines[lineix]
+        comment_start = line.find("/*")
+        if comment_start >= 0:
+            # Only return this marker if the comment goes beyond this line,
+            # and the marker is not inside a //-comment or a string literal.
+            prefix = line[:comment_start]
+            if (
+                line.find("*/", comment_start + 2) < 0
+                and "//" not in prefix
+                and prefix.count('"') % 2 == 0
+            ):
                 return lineix
         lineix += 1
     return len(lines)
@@ -2059,18 +2067,30 @@ def FindNextMultiLineCommentStart(lines, lineix):
 def FindNextMultiLineCommentEnd(lines, lineix):
     """We are inside a comment, find the end marker."""
     while lineix < len(lines):
-        if lines[lineix].strip().endswith("*/"):
+        if "*/" in lines[lineix]:
             return lineix
         lineix += 1
     return len(lines)
 
 
 def RemoveMultiLineCommentsFromRange(lines, begin, end):
-    """Clears a range of lines for multi-line comments."""
+    """Clears a range of lines for multi-line comments.
+
+    Code before the comment on the first line and code after the comment
+    on the last line is preserved.
+    """
     # Having // <empty> comments makes the lines non-empty, so we will not get
     # unnecessary blank line warnings later in the code.
+    begin_line = lines[begin]
+    prefix = begin_line[: begin_line.find("/*")].rstrip()
+    end_line = lines[end - 1]
+    suffix = end_line[end_line.rfind("*/") + 2 :].strip()
     for i in range(begin, end):
         lines[i] = "/**/"
+    if prefix:
+        lines[begin] = prefix + " /**/"
+    if suffix:
+        lines[end - 1] = "/**/ " + suffix if end - 1 != begin else prefix + " /**/ " + suffix
 
 
 def RemoveMultiLineComments(filename, lines, error):
@@ -2080,7 +2100,7 @@ def RemoveMultiLineComments(filename, lines, error):
         lineix_begin = FindNextMultiLineCommentStart(lines, lineix)
         if lineix_begin >= len(lines):
             return
-        lineix_end = FindNextMultiLineCommentEnd(lines, lineix_begin)
+        lineix_end = FindNextMultiLineCommentEnd(lines, lineix_begin + 1)
         if lineix_end >= len(lines):
             error(
                 filename,
