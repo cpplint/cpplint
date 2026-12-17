@@ -1607,6 +1607,19 @@ class TestCpplint(CpplintTestBase):
                                  */""",
             "",
         )
+        # A multi-line comment that starts after code on the same line
+        # should not produce warnings from the comment text, and code
+        # before/after the comment should still be linted.
+        self.TestMultiLineLint(
+            "#include <gnu/lib-names.h>  /* Defines LIBM_SO (which will be a\n"
+            '                               string such as "libm.so.6") */',
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 0;  /* comment (with parens\n"
+            "               and more text */ int b = 0;",
+            "",
+        )
 
     def testMultilineStrings(self):
         multiline_string_error_message = (
