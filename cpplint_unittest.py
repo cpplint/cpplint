@@ -1683,6 +1683,7 @@ class TestCpplint(CpplintTestBase):
             '/**/ const char* s = "*/"; int b = 0;',
         ]
         assert error_collector.Results() == ""
+
     def testMultilineStrings(self):
         multiline_string_error_message = (
             'Multi-line string ("...") found.  This lint script doesn\'t '
