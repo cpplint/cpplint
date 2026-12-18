@@ -2048,6 +2048,8 @@ def CleanseRawStrings(raw_lines):
 # Tokens that affect whether a /* marker starts a comment: line comments,
 # comment markers, raw string openings, and string/character literals.
 _RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"| \'')
+
+
 def _FindClosingQuote(line, start):
     """Find the closing quote of a literal starting at start, or -1."""
     quote = line[start]
