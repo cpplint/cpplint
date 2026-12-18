@@ -3,7 +3,7 @@
 4
 Done processing src/sillycode.cpp
 Done processing src/sillycode.w
-Total errors found: 123
+Total errors found: 122
 
 src/sillycode.cpp(0): error cpplint: [legal/copyright] No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>" [5]
 src/sillycode.cpp(1): error cpplint: [build/include_subdir] Include the directory when naming header files [4]
@@ -125,7 +125,6 @@ src/sillycode.cpp(269): error cpplint: [whitespace/ending_newline] Could not fin
 src/sillycode.w(0): error cpplint: [legal/copyright] No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>" [5]
 src/sillycode.w(2): error cpplint: [build/header_guard] #ifndef header guard has wrong style, please use: SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_ [5]
 src/sillycode.w(12): error cpplint: [build/header_guard] #endif line should be "#endif  // SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_" [5]
-src/sillycode.w(5): error cpplint: [readability/multiline_comment] Complex multi-line /*...*/-style comment found. Lint may give bogus warnings.  Consider replacing these with //-style comments, with #if 0...#endif, or with more clearly structured multi-line comments. [5]
 src/sillycode.w(8): error cpplint: [whitespace/comments] Should have a space between // and comment [4]
 src/sillycode.w(12): error cpplint: [whitespace/ending_newline] Could not find a newline character at the end of the file. [5]
 

@@ -3,7 +3,7 @@
 1
 
 <?xml version="1.0" encoding="UTF-8" ?>
-<testsuite errors="0" failures="123" name="cpplint" tests="123"><testcase name="src/sillycode.cpp"><failure>0: No copyright message found.  You should have a line: "Copyright [year] &lt;Copyright Owner&gt;" [legal/copyright] [5]
+<testsuite errors="0" failures="122" name="cpplint" tests="122"><testcase name="src/sillycode.cpp"><failure>0: No copyright message found.  You should have a line: "Copyright [year] &lt;Copyright Owner&gt;" [legal/copyright] [5]
 1: Include the directory when naming header files [build/include_subdir] [4]
 3: At least two spaces is best between code and comments [whitespace/comments] [2]
 3: Should have a space between // and comment [whitespace/comments] [4]
@@ -122,6 +122,5 @@
 269: Could not find a newline character at the end of the file. [whitespace/ending_newline] [5]</failure></testcase><testcase name="src/sillycode.w"><failure>0: No copyright message found.  You should have a line: "Copyright [year] &lt;Copyright Owner&gt;" [legal/copyright] [5]
 2: #ifndef header guard has wrong style, please use: SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_ [build/header_guard] [5]
 12: #endif line should be "#endif  // SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_" [build/header_guard] [5]
-5: Complex multi-line /*...*/-style comment found. Lint may give bogus warnings.  Consider replacing these with //-style comments, with #if 0...#endif, or with more clearly structured multi-line comments. [readability/multiline_comment] [5]
 8: Should have a space between // and comment [whitespace/comments] [4]
 12: Could not find a newline character at the end of the file. [whitespace/ending_newline] [5]</failure></testcase></testsuite>

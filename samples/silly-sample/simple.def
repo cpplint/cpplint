@@ -1,6 +1,6 @@
 --output=emacs --counting=detailed src/*
 1
-30
+29
 Done processing src/sillycode.cpp
 Done processing src/sillycode.w
 Category 'build/c++11' errors found: 1
@@ -12,7 +12,6 @@ Category 'build/namespaces/source/namespace/nonliterals' errors found: 1
 Category 'legal/copyright' errors found: 2
 Category 'readability/braces' errors found: 2
 Category 'readability/casting' errors found: 2
-Category 'readability/multiline_comment' errors found: 1
 Category 'runtime/arrays' errors found: 1
 Category 'runtime/explicit' errors found: 3
 Category 'runtime/printf' errors found: 1
@@ -29,7 +28,7 @@ Category 'whitespace/line_length' errors found: 3
 Category 'whitespace/newline' errors found: 1
 Category 'whitespace/operators' errors found: 6
 Category 'whitespace/tab' errors found: 28
-Total errors found: 123
+Total errors found: 122
 
 src/sillycode.cpp:0:  No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>"  [legal/copyright] [5]
 src/sillycode.cpp:1:  Include the directory when naming header files  [build/include_subdir] [4]
@@ -151,7 +150,6 @@ src/sillycode.cpp:269:  Could not find a newline character at the end of the fil
 src/sillycode.w:0:  No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>"  [legal/copyright] [5]
 src/sillycode.w:2:  #ifndef header guard has wrong style, please use: SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_  [build/header_guard] [5]
 src/sillycode.w:12:  #endif line should be "#endif  // SAMPLES_SILLY_SAMPLE_SRC_SILLYCODE_W_"  [build/header_guard] [5]
-src/sillycode.w:5:  Complex multi-line /*...*/-style comment found. Lint may give bogus warnings.  Consider replacing these with //-style comments, with #if 0...#endif, or with more clearly structured multi-line comments.  [readability/multiline_comment] [5]
 src/sillycode.w:8:  Should have a space between // and comment  [whitespace/comments] [4]
 src/sillycode.w:12:  Could not find a newline character at the end of the file.  [whitespace/ending_newline] [5]
 
