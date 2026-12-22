@@ -2050,6 +2050,38 @@ def CleanseRawStrings(raw_lines):
 _RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"| \'')
 
 
+def _IsDigitSeparator(line, start):
+    """Return True if the single quote at start is a digit separator.
+
+    C++14 digit separators sit between digits of a numeric literal:
+    decimal (1'000), hexadecimal (0xAB'CD), binary (0b1010'1010) and
+    octal (0o17'77). Checking only decimal digits misses the based
+    forms, whose digits may be letters (A-F), so the quote is then
+    mistaken for the start of a character literal.
+    """
+    if start <= 0 or start + 1 >= len(line):
+        return False
+    begin = start - 1
+    while begin >= 0 and line[begin].isalnum():
+        begin -= 1
+    token = line[begin + 1 : start]
+    if not token:
+        return False
+    after = line[start + 1]
+    if token.isdigit():
+        return after.isdigit()
+    prefix, rest = token[:2].lower(), token[2:]
+    if prefix == "0x" and rest:
+        return all(c in "0123456789abcdefABCDEF" for c in rest) and (
+            after in "0123456789abcdefABCDEF"
+        )
+    if prefix == "0b" and rest:
+        return all(c in "01" for c in rest) and after in "01"
+    if prefix == "0o" and rest:
+        return all(c in "01234567" for c in rest) and after in "01234567"
+    return False
+
+
 def _FindClosingQuote(line, start):
     """Find the closing quote of a literal starting at start, or -1."""
     quote = line[start]
@@ -2108,14 +2140,8 @@ def _FindNextMultiLineComment(lines, lineix, col=0):
                 col = matched.end()
                 continue
             # String or character literal; skip over it, honoring escapes.
-            if (
-                token == "'"
-                and start > 0
-                and line[start - 1].isdigit()
-                and start + 1 < len(line)
-                and line[start + 1].isdigit()
-            ):
-                col = start + 1  # Digit separator, e.g. 1'000.
+            if token == "'" and _IsDigitSeparator(line, start):
+                col = start + 1  # Digit separator, e.g. 1'000, 0xAB'CD.
                 continue
             close = _FindClosingQuote(line, start)
             col = close + 1 if close >= 0 else start + 1
