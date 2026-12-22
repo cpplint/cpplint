@@ -3028,6 +3028,11 @@ _RE_PP_IF = re.compile(r"^\s*#\s*if(?:n?def)?\b")
 _RE_PP_ELSE = re.compile(r"^\s*#\s*(?:else|elif(?:n?def)?)\b")
 _RE_PP_ENDIF = re.compile(r"^\s*#\s*endif\b")
 _RE_PP_DIRECTIVE = re.compile(r"^\s*#")
+_RE_FUNC_HEADER_QUAL = re.compile(r"(?<!::)\b(?:const|volatile|noexcept|override|throw|try)\b")
+_RE_FUNC_BODY_STMT = re.compile(
+    r"(?<!::)\b(?:return|if|else|for|while|do|switch|break|continue|goto|co_return|co_yield)\b"
+    r"|(?:^|;)\s*(?:(?:try|throw)\b|\{)"
+)
 
 
 def _AdvanceBodyScanPreprocessor(line: str, skip_depth: int) -> int:
@@ -3052,13 +3057,14 @@ def _IsFunctionBodyClosingTail(clean_lines: CleansedLines, linenum: int, pos: in
     return True
 
 
-def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
-    """Return True if the first '{' body starting at linenum closes like a function."""
-    seen_brace = False
-    depth = 0
+def _FindFirstBodyBrace(clean_lines: CleansedLines, linenum: int) -> tuple[int, int, bool] | None:
+    """Find the first '{' before ';' starting at linenum, skipping preprocessor lines."""
     paren_depth = 0
+    seen_paren_close = False
+    seen_colon = False
     skip_depth = 0
     in_pp = False
+    header_tail: list[str] = []
     for i in range(linenum, clean_lines.NumLines()):
         line = clean_lines.elided[i]
         if in_pp:
@@ -3070,23 +3076,89 @@ def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
             continue
         if skip_depth:
             continue
+        line_len = len(line)
         for idx, ch in enumerate(line):
-            if not seen_brace:
-                if ch == "(":
-                    paren_depth += 1
-                elif ch == ")":
-                    paren_depth = max(0, paren_depth - 1)
-                elif paren_depth == 0 and ch == ";":
-                    return False
-                elif paren_depth == 0 and ch == "{":
-                    seen_brace = True
-                    depth = 1
-            elif ch == "{":
+            if ch == "(":
+                if paren_depth == 0 and seen_paren_close and not seen_colon:
+                    header_tail.append(" ")
+                paren_depth += 1
+            elif ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+                if paren_depth == 0:
+                    seen_paren_close = True
+                    header_tail.append(" ")
+            elif paren_depth == 0 and ch == ";":
+                return None
+            elif paren_depth == 0 and ch == "{":
+                has_func_qual = seen_paren_close and bool(
+                    _RE_FUNC_HEADER_QUAL.search("".join(header_tail))
+                )
+                return (i, idx, has_func_qual)
+            elif paren_depth == 0 and seen_paren_close and not seen_colon:
+                if (
+                    ch == ":"
+                    and (idx == 0 or line[idx - 1] != ":")
+                    and (idx + 1 == line_len or line[idx + 1] != ":")
+                ):
+                    seen_colon = True
+                else:
+                    header_tail.append(ch)
+        if paren_depth == 0 and seen_paren_close and not seen_colon:
+            header_tail.append("\n")
+    return None
+
+
+def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
+    """Return True if the first '{' body starting at linenum looks like a function."""
+    if (brace_loc := _FindFirstBodyBrace(clean_lines, linenum)) is None:
+        return False
+    brace_line, brace_col, has_func_qual = brace_loc
+    if has_func_qual:
+        return True
+    depth = 1
+    paren_depth = 0
+    skip_depth = 0
+    in_pp = False
+    top_level_chars: list[str] = []
+    for i in range(brace_line, clean_lines.NumLines()):
+        line = clean_lines.elided[i]
+        if in_pp:
+            in_pp = clean_lines.raw_lines[i].rstrip().endswith("\\")
+            continue
+        if _RE_PP_DIRECTIVE.match(line):
+            skip_depth = _AdvanceBodyScanPreprocessor(line, skip_depth)
+            in_pp = clean_lines.raw_lines[i].rstrip().endswith("\\")
+            continue
+        if skip_depth:
+            continue
+        start_col = brace_col + 1 if i == brace_line else 0
+        for idx in range(start_col, len(line)):
+            ch = line[idx]
+            if ch == "{":
+                if depth == 1 and paren_depth == 0:
+                    top_level_chars.append("{")
                 depth += 1
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    return _IsFunctionBodyClosingTail(clean_lines, i, idx + 1)
+                    return _IsFunctionBodyClosingTail(clean_lines, i, idx + 1) or bool(
+                        _RE_FUNC_BODY_STMT.search("".join(top_level_chars))
+                    )
+                if depth == 1 and paren_depth == 0:
+                    top_level_chars.append("}")
+            elif depth == 1:
+                if ch == "(":
+                    if paren_depth == 0:
+                        top_level_chars.append(" ")
+                    paren_depth += 1
+                elif ch == ")":
+                    paren_depth = max(0, paren_depth - 1)
+                    if paren_depth == 0:
+                        top_level_chars.append(")")
+                elif paren_depth == 0:
+                    top_level_chars.append(ch)
+        if depth == 1 and paren_depth == 0:
+            top_level_chars.append("\n")
     return False
 
 

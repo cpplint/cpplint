@@ -4938,6 +4938,107 @@ class C : public Base<int, int> {
 )""",
             "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
         )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) {
+  Result(n + 1);
+  return Result(n);
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) {
+  try {
+    Result(n + 1);
+    return Result(n);
+  } catch (...) {
+    return Result(0);
+  }
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) noexcept {
+  Result(n + 1);
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) {
+#ifdef STRICT
+  if (n > 1) {
+#else
+  if (n > 0) {
+#endif
+    ++n;
+  }
+  Result(n + 1);
+  return Result(n);
+};""",
+            "You don't need a ; after a }  [readability/braces] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+class C
+    MY_MACRO(1) {
+ public:
+  int f(int x) { return x > 0 ? x : 0; }
+  void g(int x = []() {
+    if (true) {
+      return 1;
+    }
+    return 0;
+  }());
+  int y = true ? 1 : throw 0;
+  C(int x) try : x_(x) {
+    return;
+  } catch (...) {
+    throw;
+  }
+  int x_;
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+template <typename T> struct Base {};
+class C
+    MY_MACRO(1)
+    : public Base<const int> {
+ public:
+  C(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+#define OTHER_MACRO(...)
+class C
+    MY_MACRO(1)
+    OTHER_MACRO(const int) {
+ public:
+  C(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
 
     def testConditionals(self):
         self.TestMultiLineLint(
@@ -7965,6 +8066,111 @@ class TestNestingState:
             ]
         )
         assert not cpplint._ClosesLikeFunctionBody(define_class_lines, 1)
+
+    def testUppercaseFunctionTrailingSemicolon(self):
+        func_semi_lines = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  return Result(n);",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(func_semi_lines, 1)
+        for i in range(func_semi_lines.NumLines() - 1):
+            self.nesting_state.Update("test.cc", func_semi_lines, i, self.error_collector)
+        assert len(self.nesting_state.stack) == 1
+        assert not isinstance(self.nesting_state.stack[0], cpplint._ClassInfo)
+        self.nesting_state.Update(
+            "test.cc", func_semi_lines, func_semi_lines.NumLines() - 1, self.error_collector
+        )
+        assert len(self.nesting_state.stack) == 0
+
+        single_line_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) { Result(n + 1); return Result(n); };",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(single_line_func, 1)
+
+        bare_block_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  { return Result(n); }",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(bare_block_func, 1)
+
+        throw_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  throw 1;",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(throw_func, 1)
+
+        pp_header_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n)",
+                "#ifdef NOEXCEPT_API",
+                "    noexcept(true)",
+                "#else",
+                "    FINAL_ATTR",
+                "#endif",
+                "    {",
+                "  Result(n + 1);",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(pp_header_func, 1)
+
+        pp_header_class = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1)",
+                "#define HEADER_TAG(x) \\",
+                "    x",
+                "    : public Base<const int> {",
+                "  C(int);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(pp_header_class, 1)
+
+        class_lambda_default = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                "  void f(int = [] { if (true) return 1; return 0; }());",
+                "  C(int);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(class_lambda_default, 1)
+
+        decl_only = cpplint.CleansedLines(["struct Result", "    GET(int n);"])
+        assert not cpplint._ClosesLikeFunctionBody(decl_only, 1)
+
+        truncated_header = cpplint.CleansedLines(["struct Result", "    GET(int n)"])
+        assert not cpplint._ClosesLikeFunctionBody(truncated_header, 1)
+
+        truncated_body = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                "  int f() { return 1; }",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(truncated_body, 1)
 
     def testPreprocessor(self):
         assert len(self.nesting_state.pp_stack) == 0
