@@ -1666,6 +1666,21 @@ class TestCpplint(CpplintTestBase):
             "int a = 1'000; /* comment (x\nmore */ int b = 0;",
             "",
         )
+        # Digit separators in based literals: the quote is not a
+        # character-literal opener, so a /* inside the string after it
+        # is not a comment opener either.
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0b1010'1010; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
         # The closing line's indentation is kept for code after the
         # comment, and a */ inside a string after the comment does not
         # swallow the code before it.
