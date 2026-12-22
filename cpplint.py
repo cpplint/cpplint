@@ -7916,18 +7916,12 @@ def _ParseFilterSelector(parameter):
       Filename is either a filename or empty if all files are meant.
       Line is either a line in filename or -1 if all lines are meant.
     """
-    colon_pos = parameter.find(":")
-    if colon_pos == -1:
-        return parameter, "", -1
-    category = parameter[:colon_pos]
-    second_colon_pos = parameter.find(":", colon_pos + 1)
-    if second_colon_pos == -1:
-        return category, parameter[colon_pos + 1 :], -1
-    return (
-        category,
-        parameter[colon_pos + 1 : second_colon_pos],
-        int(parameter[second_colon_pos + 1 :]),
-    )
+    category, _, filename = parameter.partition(":")
+    path, sep, line = filename.rpartition(":")
+    # Without a line number, the last colon may belong to a Windows drive.
+    if not sep or (len(path) == 1 and path.isalpha() and line.startswith(("\\", "/"))):
+        return category, filename, -1
+    return category, path, int(line)
 
 
 def _ExpandDirectories(filenames):
