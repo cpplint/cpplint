@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -5120,6 +5121,26 @@ func2();""",
         finally:
             cpplint._cpplint_state._junit_errors = []
             cpplint._cpplint_state._junit_failures = []
+
+    @pytest.mark.parametrize("field", ["filename", "failure", "error"])
+    def testJUnitXMLInvalidCharacters(self, field):
+        invalid = "\x00\x01\x08\x0b\x0c\x0e\x1b\x1f\ud800\udfff\ufffe\uffff"
+        valid = " &<>\"'\t\n\u0020\ud7ff\ue000\ufffd\U00010000\U0010ffff"
+        text = invalid + valid
+        expected = "\ufffd" * len(invalid) + valid
+        state = cpplint._CppLintState()
+        if field == "filename":
+            state.AddJUnitFailure(text + "\r", 5, "message", "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.find("testcase").attrib["name"] == expected + "\r"
+        elif field == "failure":
+            state.AddJUnitFailure("file", 5, text, "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/failure") == f"5: {expected} [category] [3]"
+        else:
+            state._junit_errors.append(text)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/error") == expected
 
     def testQuiet(self):
         assert cpplint._cpplint_state.quiet is False
