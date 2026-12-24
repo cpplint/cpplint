@@ -7424,6 +7424,11 @@ def run_around_tests(pytestconfig: pytest.Config):
         ErrorCollector(None).VerifyAllCategoriesAreSeen()
 
 
+def test_github_command_escaping():
+    assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
+    assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
+
+
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
     """Check component boundaries and cross-drive behavior."""
     root = tmp_path / "repo"
