@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -5120,6 +5121,65 @@ func2();""",
         finally:
             cpplint._cpplint_state._junit_errors = []
             cpplint._cpplint_state._junit_failures = []
+
+    @pytest.mark.parametrize("field", ["filename", "failure", "error"])
+    def testJUnitXMLInvalidCharacters(self, field):
+        invalid = "\x00\x01\x08\x0b\x0c\x0e\x1b\x1f\ud800\udfff\ufffe\uffff"
+        valid = " &<>\"'\t\n\u0020\ud7ff\ue000\ufffd\U00010000\U0010ffff"
+        text = invalid + valid
+        expected = "\ufffd" * len(invalid) + valid
+        state = cpplint._CppLintState()
+        if field == "filename":
+            state.AddJUnitFailure(text + "\r", 5, "message", "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.find("testcase").attrib["name"] == expected + "\r"
+        elif field == "failure":
+            state.AddJUnitFailure("file", 5, text, "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/failure") == f"5: {expected} [category] [3]"
+        else:
+            state._junit_errors.append(text)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/error") == expected
+
+    def testJUnitXMLFilenameCollisions(self):
+        filenames = (
+            "bad\x01.cc",
+            "bad\x02.cc",
+            "bad\ufffd.cc",
+            "bad\ufffd.cc (1)",
+            "other\x01.cc",
+            "other\x02.cc",
+            "unique\x01.cc",
+            "plain.cc",
+        )
+        filenames_by_line = dict(enumerate(filenames, 1))
+        lines = list(filenames_by_line)
+        names_by_file = []
+        for order in (lines, lines[::-1]):
+            state = cpplint._CppLintState()
+            for line in order:
+                state.AddJUnitFailure(filenames_by_line[line], line, "message", "category", 3)
+            state.AddJUnitFailure(filenames[0], 99, "another message", "category", 3)
+
+            cases = ET.fromstring(state.FormatJUnitXML()).findall("testcase")
+            assert len(cases) == len(filenames)
+            names = [case.attrib["name"] for case in cases]
+            assert len(set(names)) == len(filenames)
+            for line, case in zip(order, cases, strict=True):
+                expected = f"{line}: message [category] [3]"
+                if line == 1:
+                    expected += "\n99: another message [category] [3]"
+                assert case.findtext("failure") == expected
+            names_by_file.append(
+                {filenames_by_line[line]: name for line, name in zip(order, names, strict=True)}
+            )
+
+        assert names_by_file[0] == names_by_file[1]
+        assert names_by_file[0]["bad\ufffd.cc"] == "bad\ufffd.cc"
+        assert names_by_file[0]["bad\ufffd.cc (1)"] == "bad\ufffd.cc (1)"
+        assert names_by_file[0]["unique\x01.cc"] == "unique\ufffd.cc"
+        assert names_by_file[0]["plain.cc"] == "plain.cc"
 
     def testQuiet(self):
         assert cpplint._cpplint_state.quiet is False

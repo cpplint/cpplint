@@ -1546,6 +1546,38 @@ class _CppLintState:
     def AddJUnitFailure(self, filename, linenum, message, category, confidence):
         self._junit_failures.append((filename, linenum, message, category, confidence))
 
+    @staticmethod
+    def _SanitizeJUnitXml(text):
+        # Replace characters invalid in XML 1.0 with U+FFFD.
+        result = []
+        for ch in text:
+            cp = ord(ch)
+            if (
+                cp in (0x09, 0x0A, 0x0D)
+                or 0x20 <= cp <= 0xD7FF
+                or 0xE000 <= cp <= 0xFFFD
+                or 0x10000 <= cp <= 0x10FFFF
+            ):
+                result.append(ch)
+            else:
+                result.append("\ufffd")
+        return "".join(result)
+
+    def _JUnitTestcaseNames(self, filenames):
+        names = {filename: self._SanitizeJUnitXml(filename) for filename in filenames}
+        name_counts = collections.Counter(names.values())
+        used_names = set(name_counts)
+        # Reserve existing names and assign suffixes in sorted filename order.
+        for filename in sorted(names):
+            name = names[filename]
+            if filename != name and name_counts[name] > 1:
+                suffix = 1
+                while f"{name} ({suffix})" in used_names:
+                    suffix += 1
+                names[filename] = f"{name} ({suffix})"
+                used_names.add(names[filename])
+        return names
+
     def FormatJUnitXML(self):
         num_errors = len(self._junit_errors)
         num_failures = len(self._junit_failures)
@@ -1565,7 +1597,7 @@ class _CppLintState:
                 testcase = xml.etree.ElementTree.SubElement(testsuite, "testcase")
                 testcase.attrib["name"] = "errors"
                 error = xml.etree.ElementTree.SubElement(testcase, "error")
-                error.text = "\n".join(self._junit_errors)
+                error.text = self._SanitizeJUnitXml("\n".join(self._junit_errors))
             if num_failures > 0:
                 # Group failures by file
                 failed_file_order = []
@@ -1577,14 +1609,15 @@ class _CppLintState:
                         failures_by_file[failed_file] = []
                     failures_by_file[failed_file].append(failure)
                 # Create a testcase for each file
+                testcase_names = self._JUnitTestcaseNames(failed_file_order)
                 for failed_file in failed_file_order:
                     failures = failures_by_file[failed_file]
                     testcase = xml.etree.ElementTree.SubElement(testsuite, "testcase")
-                    testcase.attrib["name"] = failed_file
+                    testcase.attrib["name"] = testcase_names[failed_file]
                     failure = xml.etree.ElementTree.SubElement(testcase, "failure")
                     template = "{0}: {1} [{2}] [{3}]"
                     texts = [template.format(f[1], f[2], f[3], f[4]) for f in failures]
-                    failure.text = "\n".join(texts)
+                    failure.text = self._SanitizeJUnitXml("\n".join(texts))
 
         xml_decl = '<?xml version="1.0" encoding="UTF-8" ?>\n'
         return xml_decl + xml.etree.ElementTree.tostring(testsuite, "utf-8").decode("utf-8")
