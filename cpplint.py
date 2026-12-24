@@ -384,6 +384,12 @@ _LEGACY_ERROR_CATEGORIES = [
     "readability/function",
 ]
 
+# These error categories were split into sub-categories. For backwards-compatibility,
+# NOLINT comments naming them still suppress all of their sub-categories.
+_SPLIT_ERROR_CATEGORIES = {
+    "build/namespaces": [c for c in _ERROR_CATEGORIES if c.startswith("build/namespaces/")],
+}
+
 # These prefixes for categories should be ignored since they relate to other
 # tools which also use the NOLINT syntax, e.g. clang-tidy.
 _OTHER_NOLINT_CATEGORY_PREFIXES = [
@@ -1185,6 +1191,12 @@ def ParseNolintSuppressions(filename, raw_line, linenum, error):
             for category in {c.strip() for c in categories[1:-1].split(",")}:
                 if category in _ERROR_CATEGORIES:
                     ProcessCategory(category)
+                elif category in _SPLIT_ERROR_CATEGORIES:
+                    if no_lint_type == "END":
+                        ProcessCategory(category)
+                    else:
+                        for sub_category in _SPLIT_ERROR_CATEGORIES[category]:
+                            ProcessCategory(sub_category)
                 elif any(c for c in _OTHER_NOLINT_CATEGORY_PREFIXES if category.startswith(c)):
                     # Ignore any categories from other tools.
                     pass

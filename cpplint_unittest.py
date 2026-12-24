@@ -4342,6 +4342,44 @@ class TestCpplint(CpplintTestBase):
             "  [build/namespaces/source/block/literals] [5]",
         )
 
+    def testUsingNamespacesNolintParentCategory(self):
+        """NOLINT(build/namespaces) still suppresses the split sub-categories."""
+        for filename, ext in (("foo.cc", "cc"), ("foo.h", "h")):
+            error_collector = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData(
+                filename,
+                ext,
+                [
+                    "// Copyright 2014 Your Company.",
+                    "// NOLINT(build/header_guard)",
+                    "using namespace std;  // NOLINT(build/namespaces)",
+                    "// NOLINTNEXTLINE(build/namespaces)",
+                    "using namespace std::chrono::literals;",
+                    "void f() { using namespace std; }  // NOLINT(build/namespaces)",
+                    "",
+                ],
+                error_collector,
+            )
+            assert error_collector.Results() == ""
+
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            [
+                "// Copyright 2014 Your Company.",
+                "// NOLINTBEGIN(build/namespaces)",
+                "using namespace std;",
+                "// NOLINTEND(build/namespaces)",
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == (
+            "NOLINT categories not supported in block END: build/namespaces"
+            "  [readability/nolint] [5]"
+        )
+
     def testComma(self):
         self.TestLint("a = f(1,2);", "Missing space after ,  [whitespace/comma] [3]")
         self.TestLint(
