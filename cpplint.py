@@ -1563,6 +1563,21 @@ class _CppLintState:
                 result.append("\ufffd")
         return "".join(result)
 
+    def _JUnitTestcaseNames(self, filenames):
+        names = {filename: self._SanitizeJUnitXml(filename) for filename in filenames}
+        name_counts = collections.Counter(names.values())
+        used_names = set(name_counts)
+        # Reserve existing names and assign suffixes in sorted filename order.
+        for filename in sorted(names):
+            name = names[filename]
+            if filename != name and name_counts[name] > 1:
+                suffix = 1
+                while f"{name} ({suffix})" in used_names:
+                    suffix += 1
+                names[filename] = f"{name} ({suffix})"
+                used_names.add(names[filename])
+        return names
+
     def FormatJUnitXML(self):
         num_errors = len(self._junit_errors)
         num_failures = len(self._junit_failures)
@@ -1594,10 +1609,11 @@ class _CppLintState:
                         failures_by_file[failed_file] = []
                     failures_by_file[failed_file].append(failure)
                 # Create a testcase for each file
+                testcase_names = self._JUnitTestcaseNames(failed_file_order)
                 for failed_file in failed_file_order:
                     failures = failures_by_file[failed_file]
                     testcase = xml.etree.ElementTree.SubElement(testsuite, "testcase")
-                    testcase.attrib["name"] = self._SanitizeJUnitXml(failed_file)
+                    testcase.attrib["name"] = testcase_names[failed_file]
                     failure = xml.etree.ElementTree.SubElement(testcase, "failure")
                     template = "{0}: {1} [{2}] [{3}]"
                     texts = [template.format(f[1], f[2], f[3], f[4]) for f in failures]
