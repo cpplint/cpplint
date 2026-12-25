@@ -1607,6 +1607,97 @@ class TestCpplint(CpplintTestBase):
                                  */""",
             "",
         )
+        # A multi-line comment that starts after code on the same line
+        # should not produce warnings from the comment text, and code
+        # before/after the comment should still be linted.
+        self.TestMultiLineLint(
+            "#include <gnu/lib-names.h>  /* Defines LIBM_SO (which will be a\n"
+            '                               string such as "libm.so.6") */',
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 0;  /* comment (with parens\n               and more text */ int b = 0;",
+            "",
+        )
+        # A /* inside a raw string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = R"(\n/* not a comment\n)";\nint a = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = R"xx(\n/* not a comment\n)xx"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # Escaped quotes must not hide a real comment, and a /* after an
+        # escaped quote inside a string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = "\\""; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "a\\" /* not a comment";\nint b = 0;',
+            "",
+        )
+        # // and /* inside a string literal do not hide a real comment.
+        self.TestMultiLineLint(
+            'const char* s = "http://x"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "/*"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # A single-line comment, or a comment closing on this line, does
+        # not hide a multi-line comment starting later on the same line.
+        self.TestMultiLineLint(
+            "int a = 0; /* one */ /* multi (x\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "/* one\nmore */ int a = 0; /* two (x\nmore */ int b = 0;",
+            "",
+        )
+        # A quote inside a character literal, and digit separators.
+        self.TestMultiLineLint(
+            "char c = '\"'; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 1'000; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # Digit separators in based literals: the quote is not a
+        # character-literal opener, so a /* inside the string after it
+        # is not a comment opener either.
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0b1010'1010; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # The closing line's indentation is kept for code after the
+        # comment, and a */ inside a string after the comment does not
+        # swallow the code before it.
+        lines = ["int a = 0; /* comment", "        more */ int b = 0;"]
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == ["int a = 0; /**/", "        /**/ int b = 0;"]
+        lines = [
+            "int a = 0; /* comment",
+            'more */ const char* s = "*/"; int b = 0;',
+        ]
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == [
+            "int a = 0; /**/",
+            '/**/ const char* s = "*/"; int b = 0;',
+        ]
+        assert error_collector.Results() == ""
 
     def testMultilineStrings(self):
         multiline_string_error_message = (
