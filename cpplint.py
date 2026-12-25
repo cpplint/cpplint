@@ -3031,7 +3031,9 @@ _RE_PP_DIRECTIVE = re.compile(r"^\s*#")
 _RE_FUNC_HEADER_QUAL = re.compile(r"(?<!::)\b(?:const|volatile|noexcept|override|throw|try)\b")
 _RE_FUNC_BODY_STMT = re.compile(
     r"(?<!::)\b(?:return|if|else|for|while|do|switch|break|continue|goto|co_return|co_yield)\b"
-    r"|(?:^|;)\s*(?:(?:try|throw)\b|\{)"
+    r"|(?:^|;)\s*(?:(?:try|throw|delete)\b|\{"
+    r"|(?:::(?:\w+::)*|\w+(?:::\w+)*::)\w+\s*\(\)\s*;"
+    r"|(?:::)?\w+(?:::\w+)*\s*(?:\.|->))"
 )
 
 
@@ -3149,7 +3151,7 @@ def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
             elif depth == 1:
                 if ch == "(":
                     if paren_depth == 0:
-                        top_level_chars.append(" ")
+                        top_level_chars.append("(")
                     paren_depth += 1
                 elif ch == ")":
                     paren_depth = max(0, paren_depth - 1)

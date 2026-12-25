@@ -4951,6 +4951,18 @@ struct Result
         )
         self.TestMultiLineLint(
             """
+#include <cstdlib>
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) {
+  Result(n + 1);
+  std::abort();
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
 struct Result { explicit Result(int); };
 
 struct Result
@@ -8116,6 +8128,51 @@ class TestNestingState:
             ]
         )
         assert cpplint._ClosesLikeFunctionBody(throw_func, 1)
+
+        qualified_call_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  std::abort();",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(qualified_call_func, 1)
+
+        global_call_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  ::std::exit(n);",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(global_call_func, 1)
+
+        member_call_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  logger.fatal();",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(member_call_func, 1)
+
+        qualified_member_class = cpplint.CleansedLines(
+            [
+                "class C",
+                "    MY_MACRO(1) {",
+                " public:",
+                "  std::string foo(int);",
+                "  auto bar() -> int;",
+                "  C(int);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(qualified_member_class, 1)
 
         pp_header_func = cpplint.CleansedLines(
             [
