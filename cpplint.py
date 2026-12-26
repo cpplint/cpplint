@@ -7947,7 +7947,8 @@ def _ParseFilterSelector(parameter):
     category, _, filename = parameter.partition(":")
     path, sep, line = filename.rpartition(":")
     # Without a line number, the last colon may belong to a Windows drive.
-    if not sep or (len(path) == 1 and path.isalpha() and line.startswith(("\\", "/"))):
+    drive = path.removeprefix("\\\\?\\")
+    if not sep or (len(drive) == 1 and drive.isalpha() and line.startswith(("\\", "/"))):
         return category, filename, -1
     return category, path, int(line)
 

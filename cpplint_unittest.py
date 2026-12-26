@@ -5177,7 +5177,7 @@ func2();""",
             cpplint._cpplint_state.filters = old_filters
             cpplint._DEFAULT_FILTERS = default_filters
 
-    @pytest.mark.parametrize("filename", [r"X:\src\foo.cc", "d:/src/foo.cc"])
+    @pytest.mark.parametrize("filename", [r"X:\src\foo.cc", "d:/src/foo.cc", r"\\?\X:\src\foo.cc"])
     def testWindowsFilterSelector(self, filename):
         selector = f"whitespace:{filename}"
         assert cpplint._ParseFilterSelector(selector) == ("whitespace", filename, -1)
