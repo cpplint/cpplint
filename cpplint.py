@@ -1864,6 +1864,11 @@ def _ShouldPrintError(category, confidence, filename, linenum):
         filter_cat, filter_file, filter_line = _ParseFilterSelector(one_filter[1:])
         category_match = category.startswith(filter_cat)
         file_match = filter_file in ("", filename)
+        # Recursive expansion can mix the input separator with the native one.
+        if not file_match and os.altsep:
+            file_match = filter_file.replace(os.altsep, os.sep) == filename.replace(
+                os.altsep, os.sep
+            )
         line_match = filter_line in (linenum, -1)
 
         if one_filter.startswith("-"):
