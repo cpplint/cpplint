@@ -1989,11 +1989,12 @@ def IsCppString(line):
     return ((line.count('"') - line.count(r"\"") - line.count("'\"'")) & 1) == 1
 
 
-# Skip comments and quoted literals before looking for a raw string opener.
-# Only the raw string alternative captures a delimiter (which may be empty).
+# Skip ordinary literals, digit separators and line comments. Only raw
+# strings and block comments can continue on the next line.
 _RE_RAW_STRING_TOKEN = re.compile(
-    r'\b(?:R|u8R|uR|UR|LR)"([^\s\\()]*)\('
-    r"|//.*|/\*.*?(?:\*/|$)"
+    r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
+    r"|//.*|(?P<comment>/\*)"
+    r"|\b[0-9][\w.]*(?:'\w+)+"
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
 )
 
@@ -2019,6 +2020,7 @@ def CleanseRawStrings(raw_lines):
     """
 
     delimiter = None
+    in_block_comment = False
     lines_without_raw_strings = []
     for line in raw_lines:
         if delimiter:
@@ -2035,21 +2037,32 @@ def CleanseRawStrings(raw_lines):
                 # Haven't found the end yet, append a blank line.
                 line = '""'
 
-        # Look for beginning of a raw string, and replace them with
-        # empty strings.  This is done in a loop to handle multiple raw
-        # strings on the same line.
-        while delimiter is None and 'R"' in line:
+        # Keep comments intact, but skip their contents when looking for raw strings.
+        start = 0
+        while delimiter is None and (in_block_comment or 'R"' in line or "/*" in line):
+            if in_block_comment:
+                end = line.find("*/", start)
+                if end < 0:
+                    break
+                in_block_comment = False
+                start = end + 2
             matched = next(
-                (m for m in _RE_RAW_STRING_TOKEN.finditer(line) if m.group(1) is not None),
+                (m for m in _RE_RAW_STRING_TOKEN.finditer(line, start) if m.lastgroup),
                 None,
             )
             if not matched:
                 break
-            delimiter = ")" + matched.group(1) + '"'
+            if matched.lastgroup == "comment":
+                in_block_comment = True
+                start = matched.end()
+                continue
+
+            delimiter = ")" + matched["delimiter"] + '"'
             end = line.find(delimiter, matched.end())
             prefix = line[: matched.start()] + '""'
             if end >= 0:
                 line = prefix + line[end + len(delimiter) :]
+                start = len(prefix)
                 delimiter = None
             else:
                 line = prefix

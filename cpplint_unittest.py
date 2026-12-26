@@ -546,6 +546,32 @@ class TestCpplint(CpplintTestBase):
             "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
         )
 
+    def testRawStringAfterDigitSeparator(self):
+        for number in ("1'000", "0xA'B", "0b10'01", "1.2'34e5'6"):
+            start = f"auto s = F({number}, "
+            assert cpplint.CleanseRawStrings([start + "R\"(it's", "long value;", ')");']) == [
+                start + '""',
+                '""',
+                '"");',
+            ]
+
+    def testRawStringOpenerInContinuedComment(self):
+        lines = [
+            "// NOLINTBEGIN(runtime/int)",
+            "int x; /* note",
+            'see R"(text */',
+            "long v;  // NOLINTEND",
+            'const char* kEnd = ")";',
+            "long real;",
+        ]
+        assert cpplint.CleanseRawStrings(lines) == lines
+        cpplint.ProcessFileData("test.cc", "cc", lines, ErrorCollector(self.assertTrue))
+        assert not cpplint.IsErrorSuppressedByNolint("runtime/int", 6)
+
+        assert cpplint.CleanseRawStrings(
+            ["int x; /* note", 'R"( */ auto s = R"tag(// NOLINT)tag";']
+        ) == ["int x; /* note", 'R"( */ auto s = "";']
+
     def testRawStringOpenerInBlockComment(self):
         error_collector = ErrorCollector(self.assertTrue)
         cpplint.ProcessFileData(
