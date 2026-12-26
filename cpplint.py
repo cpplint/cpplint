@@ -7728,7 +7728,8 @@ def ProcessFile(filename, vlevel, extra_check_functions=None):
         # TODO(aaronliu0130): Add a clitest for this
         # Support the UNIX convention of using "-" for stdin.
         if filename == "-":
-            lines = sys.stdin.read().split("\n")
+            # Match the utf-8-sig decoding used for files below.
+            lines = sys.stdin.read().removeprefix("\ufeff").split("\n")
         else:
             with open(
                 filename, encoding="utf-8-sig", errors="replace", newline=None

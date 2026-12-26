@@ -7318,6 +7318,26 @@ class TestNestingState:
         assert len(self.nesting_state.stack) == 0
 
 
+@pytest.mark.parametrize("prefix", [b"", codecs.BOM_UTF8])
+def test_stdin_first_include(tmp_path, prefix):
+    (tmp_path / "CPPLINT.cfg").write_text("set noparent\n", encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            cpplint.__file__,
+            "--filter=-,+build/include_what_you_use",
+            "-",
+        ],
+        input=prefix + b"#include <vector>\n\nstd::vector<int> values;\n",
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 class TestQuiet:
     @pytest.fixture(autouse=True)
     def setUp(self):
