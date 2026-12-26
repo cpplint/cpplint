@@ -5242,7 +5242,7 @@ def CheckTrailingSemicolon(filename, clean_lines, linenum, error):
             # messages in reversed order.
 
             # We need to check the line forward for NOLINT
-            raw_lines = clean_lines.raw_lines
+            raw_lines = clean_lines.lines_without_raw_strings
             ParseNolintSuppressions(filename, raw_lines[endlinenum - 1], endlinenum - 1, error)
             ParseNolintSuppressions(filename, raw_lines[endlinenum], endlinenum, error)
 
@@ -7482,7 +7482,7 @@ def ProcessLine(
                              arguments: filename, clean_lines, line, error
       cppvar: The header guard variable returned by GetHeaderGuardCPPVar.
     """
-    raw_lines = clean_lines.raw_lines
+    raw_lines = clean_lines.lines_without_raw_strings
     ParseNolintSuppressions(filename, raw_lines[line], line, error)
     nesting_state.Update(filename, clean_lines, line, error)
     CheckForNamespaceIndentation(filename, nesting_state, clean_lines, line, error)

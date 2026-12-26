@@ -525,6 +525,27 @@ class TestCpplint(CpplintTestBase):
         self.TestLint("  /// @copybrief " + ("o" * (cpplint._line_length * 2)), "")
 
     # Test error suppression annotations.
+    def testNolintInRawString(self):
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2014 Your Company.",
+                'const char kExample[] = R"cpp(',
+                "// NOLINTBEGIN(runtime/int)",
+                ')cpp";',
+                "long value;",
+                'const char kText[] = R"(example)";  // NOLINTNEXTLINE(runtime/int)',
+                "long ignored;",
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == (
+            "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
+        )
+
     def testErrorSuppression(self):
         # Two errors on same line:
         self.TestLint(
