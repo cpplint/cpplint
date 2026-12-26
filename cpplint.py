@@ -1864,6 +1864,11 @@ def _ShouldPrintError(category, confidence, filename, linenum):
         filter_cat, filter_file, filter_line = _ParseFilterSelector(one_filter[1:])
         category_match = category.startswith(filter_cat)
         file_match = filter_file in ("", filename)
+        # Recursive expansion can mix the input separator with the native one.
+        if not file_match and os.altsep:
+            file_match = filter_file.replace(os.altsep, os.sep) == filename.replace(
+                os.altsep, os.sep
+            )
         line_match = filter_line in (linenum, -1)
 
         if one_filter.startswith("-"):
@@ -7944,18 +7949,13 @@ def _ParseFilterSelector(parameter):
       Filename is either a filename or empty if all files are meant.
       Line is either a line in filename or -1 if all lines are meant.
     """
-    colon_pos = parameter.find(":")
-    if colon_pos == -1:
-        return parameter, "", -1
-    category = parameter[:colon_pos]
-    second_colon_pos = parameter.find(":", colon_pos + 1)
-    if second_colon_pos == -1:
-        return category, parameter[colon_pos + 1 :], -1
-    return (
-        category,
-        parameter[colon_pos + 1 : second_colon_pos],
-        int(parameter[second_colon_pos + 1 :]),
-    )
+    category, _, filename = parameter.partition(":")
+    path, sep, line = filename.rpartition(":")
+    # Without a line number, the last colon may belong to a Windows drive.
+    drive = path.removeprefix("\\\\?\\")
+    if not sep or (len(drive) == 1 and drive.isalpha() and line.startswith(("\\", "/"))):
+        return category, filename, -1
+    return category, path, int(line)
 
 
 def _ExpandDirectories(filenames):
