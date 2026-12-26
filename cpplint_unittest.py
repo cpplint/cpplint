@@ -6604,6 +6604,27 @@ class TestCheckForFunctionLengths(CpplintTestBase):
         return " {\n" + "    this_is_just_a_test();  // NOLINT\n" * number_of_lines + "}"
 
     # Test line length checks.
+    def testMaxFunctionLines(self, monkeypatch):
+        monkeypatch.setattr(cpplint, "_max_function_lines", None)
+        monkeypatch.setattr(cpplint, "_DEFAULT_FILTERS", ["-readability/fn_size"])
+        monkeypatch.setattr(cpplint, "_cpplint_state", cpplint._CppLintState())
+        cpplint.ParseArguments(["--max-function-lines=2", "foo.cc"])
+        self.TestFunctionLengthCheckDefinitionOK(2)
+        self.TestFunctionLengthsCheck(
+            "void test(int x)" + self.FunctionBodyWithBlankLines(3),
+            "Small and focused functions are preferred: test() has 3 non-comment lines "
+            "(error triggered by exceeding 2 lines).  [readability/fn_size] [5]",
+        )
+        cpplint.ParseArguments(
+            ["--max-function-lines=2", "--filter=-readability/fn_size", "foo.cc"]
+        )
+        self.TestFunctionLengthCheckDefinitionOK(3)
+
+    @pytest.mark.parametrize("limit", ["0", "-1", "two"])
+    def testInvalidMaxFunctionLines(self, limit):
+        with pytest.raises(SystemExit):
+            cpplint.ParseArguments([f"--max-function-lines={limit}", "foo.cc"])
+
     def testFunctionLengthCheckDeclaration(self):
         self.TestFunctionLengthsCheck(
             "void test();",  # Not a function definition

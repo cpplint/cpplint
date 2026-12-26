@@ -69,6 +69,7 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
                    [--counting=total|toplevel|detailed] [--root=subdir]
                    [--repository=path]
                    [--linelength=digits] [--headers=x,y,...] [--third_party_headers=pattern]
+                   [--max-function-lines=digits]
                    [--recursive]
                    [--exclude=path]
                    [--extensions=hpp,cpp,...]
@@ -201,6 +202,10 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
 
       Examples:
         --linelength=120
+
+    max-function-lines=digits
+      Enable readability/fn_size with a fixed positive limit on non-comment
+      lines per function, independent of verbosity.
 
     recursive
       Search for files to lint recursively. Each directory given in the list
@@ -965,6 +970,7 @@ _quiet = False
 # The allowed line length of files.
 # This is set by --linelength flag.
 _line_length = 80
+_max_function_lines = None
 
 # This allows to use different include order rule than default
 _include_order = "default"
@@ -1057,6 +1063,20 @@ class ErrorSuppressions:
 # {str, set(int)}: a map from error categories to sets of linenumbers
 # on which those errors are expected and should be suppressed.
 _error_suppressions = ErrorSuppressions()
+
+
+def ProcessLengthOption(opt, val):
+    if opt == "--linelength":
+        global _line_length
+        try:
+            _line_length = int(val)
+        except ValueError:
+            PrintUsage("Line length must be digits.")
+    else:
+        global _max_function_lines
+        if not val.isdecimal() or int(val) < 1:
+            PrintUsage("Maximum function length must be a positive integer.")
+        _max_function_lines = int(val)
 
 
 def ProcessHppHeadersOption(val):
@@ -1712,12 +1732,12 @@ class _FunctionState:
             base_trigger = self._TEST_TRIGGER
         else:
             base_trigger = self._NORMAL_TRIGGER
-        trigger = base_trigger * 2 ** _VerboseLevel()
+        trigger = _max_function_lines or base_trigger * 2 ** _VerboseLevel()
 
         if self.lines_in_function > trigger:
             error_level = int(math.log2(self.lines_in_function / base_trigger))
             # 50 => 0, 100 => 1, 200 => 2, 400 => 3, 800 => 4, 1600 => 5, ...
-            error_level = min(error_level, 5)
+            error_level = 5 if _max_function_lines else min(error_level, 5)
             error(
                 filename,
                 linenum,
@@ -7825,6 +7845,7 @@ def ParseArguments(args):
                 "root=",
                 "repository=",
                 "linelength=",
+                "max-function-lines=",
                 "extensions=",
                 "exclude=",
                 "recursive",
@@ -7844,6 +7865,8 @@ def ParseArguments(args):
     quiet = _Quiet()
     counting_style = ""
     recursive = False
+    global _max_function_lines
+    _max_function_lines = None
 
     for opt, val in opts:
         if opt == "--help":
@@ -7883,12 +7906,8 @@ def ParseArguments(args):
         elif opt == "--repository":
             global _repository
             _repository = val
-        elif opt == "--linelength":
-            global _line_length
-            try:
-                _line_length = int(val)
-            except ValueError:
-                PrintUsage("Line length must be digits.")
+        elif opt in ("--linelength", "--max-function-lines"):
+            ProcessLengthOption(opt, val)
         elif opt == "--exclude":
             global _excludes
             if not _excludes:
@@ -7922,6 +7941,8 @@ def ParseArguments(args):
     _SetOutputFormat(output_format)
     _SetQuiet(quiet)
     _SetVerboseLevel(verbosity)
+    if _max_function_lines:
+        filters = f"+readability/fn_size,{filters}"
     _SetFilters(filters)
     _SetCountingStyle(counting_style)
 
