@@ -1989,6 +1989,16 @@ def IsCppString(line):
     return ((line.count('"') - line.count(r"\"") - line.count("'\"'")) & 1) == 1
 
 
+# Skip ordinary literals, digit separators and line comments. Only raw
+# strings and block comments can continue on the next line.
+_RE_RAW_STRING_TOKEN = re.compile(
+    r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
+    r"|//.*|(?P<comment>/\*)"
+    r"|\b[0-9][\w.]*(?:'\w+)+"
+    r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+)
+
+
 def CleanseRawStrings(raw_lines):
     """Removes C++11 raw strings from lines.
 
@@ -2010,6 +2020,7 @@ def CleanseRawStrings(raw_lines):
     """
 
     delimiter = None
+    in_block_comment = False
     lines_without_raw_strings = []
     for line in raw_lines:
         if delimiter:
@@ -2026,36 +2037,35 @@ def CleanseRawStrings(raw_lines):
                 # Haven't found the end yet, append a blank line.
                 line = '""'
 
-        # Look for beginning of a raw string, and replace them with
-        # empty strings.  This is done in a loop to handle multiple raw
-        # strings on the same line.
-        while delimiter is None:
-            # Look for beginning of a raw string.
-            # See 2.14.15 [lex.string] for syntax.
-            #
-            # Once we have matched a raw string, we check the prefix of the
-            # line to make sure that the line is not part of a single line
-            # comment.  It's done this way because we remove raw strings
-            # before removing comments as opposed to removing comments
-            # before removing raw strings.  This is because there are some
-            # cpplint checks that requires the comments to be preserved, but
-            # we don't want to check comments that are inside raw strings.
-            matched = re.match(r'^(.*?)\b(?:R|u8R|uR|UR|LR)"([^\s\\()]*)\((.*)$', line)
-            if matched and not re.match(
-                r'^([^\'"]|\'(\\.|[^\'])*\'|"(\\.|[^"])*")*//', matched.group(1)
-            ):
-                delimiter = ")" + matched.group(2) + '"'
-
-                end = matched.group(3).find(delimiter)
-                if end >= 0:
-                    # Raw string ended on same line
-                    line = matched.group(1) + '""' + matched.group(3)[end + len(delimiter) :]
-                    delimiter = None
-                else:
-                    # Start of a multi-line raw string
-                    line = matched.group(1) + '""'
-            else:
+        # Keep comments intact, but skip their contents when looking for raw strings.
+        start = 0
+        while delimiter is None and (in_block_comment or 'R"' in line or "/*" in line):
+            if in_block_comment:
+                end = line.find("*/", start)
+                if end < 0:
+                    break
+                in_block_comment = False
+                start = end + 2
+            matched = next(
+                (m for m in _RE_RAW_STRING_TOKEN.finditer(line, start) if m.lastgroup),
+                None,
+            )
+            if not matched:
                 break
+            if matched.lastgroup == "comment":
+                in_block_comment = True
+                start = matched.end()
+                continue
+
+            delimiter = ")" + matched["delimiter"] + '"'
+            end = line.find(delimiter, matched.end())
+            prefix = line[: matched.start()] + '""'
+            if end >= 0:
+                line = prefix + line[end + len(delimiter) :]
+                start = len(prefix)
+                delimiter = None
+            else:
+                line = prefix
 
         lines_without_raw_strings.append(line)
 
@@ -5242,7 +5252,7 @@ def CheckTrailingSemicolon(filename, clean_lines, linenum, error):
             # messages in reversed order.
 
             # We need to check the line forward for NOLINT
-            raw_lines = clean_lines.raw_lines
+            raw_lines = clean_lines.lines_without_raw_strings
             ParseNolintSuppressions(filename, raw_lines[endlinenum - 1], endlinenum - 1, error)
             ParseNolintSuppressions(filename, raw_lines[endlinenum], endlinenum, error)
 
@@ -7482,7 +7492,7 @@ def ProcessLine(
                              arguments: filename, clean_lines, line, error
       cppvar: The header guard variable returned by GetHeaderGuardCPPVar.
     """
-    raw_lines = clean_lines.raw_lines
+    raw_lines = clean_lines.lines_without_raw_strings
     ParseNolintSuppressions(filename, raw_lines[line], line, error)
     nesting_state.Update(filename, clean_lines, line, error)
     CheckForNamespaceIndentation(filename, nesting_state, clean_lines, line, error)

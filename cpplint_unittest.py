@@ -525,6 +525,74 @@ class TestCpplint(CpplintTestBase):
         self.TestLint("  /// @copybrief " + ("o" * (cpplint._line_length * 2)), "")
 
     # Test error suppression annotations.
+    def testNolintInRawString(self):
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2014 Your Company.",
+                'const char kExample[] = R"cpp(',
+                "// NOLINTBEGIN(runtime/int)",
+                ')cpp";',
+                "long value;",
+                'const char kText[] = R"(example)";  // NOLINTNEXTLINE(runtime/int)',
+                "long ignored;",
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == (
+            "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
+        )
+
+    def testRawStringAfterDigitSeparator(self):
+        for number in ("1'000", "0xA'B", "0b10'01", "1.2'34e5'6"):
+            start = f"auto s = F({number}, "
+            assert cpplint.CleanseRawStrings([start + "R\"(it's", "long value;", ')");']) == [
+                start + '""',
+                '""',
+                '"");',
+            ]
+
+    def testRawStringOpenerInContinuedComment(self):
+        lines = [
+            "// NOLINTBEGIN(runtime/int)",
+            "int x; /* note",
+            'see R"(text */',
+            "long v;  // NOLINTEND",
+            'const char* kEnd = ")";',
+            "long real;",
+        ]
+        assert cpplint.CleanseRawStrings(lines) == lines
+        cpplint.ProcessFileData("test.cc", "cc", lines, ErrorCollector(self.assertTrue))
+        assert not cpplint.IsErrorSuppressedByNolint("runtime/int", 6)
+
+        assert cpplint.CleanseRawStrings(
+            ["int x; /* note", 'R"( */ auto s = R"tag(// NOLINT)tag";']
+        ) == ["int x; /* note", 'R"( */ auto s = "";']
+
+    def testRawStringOpenerInBlockComment(self):
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2014 Your Company.",
+                'long value; /* R"( */  // NOLINT(runtime/int)',
+                "long other;  // NOLINT(runtime/int)",
+                "if (value) {",
+                "  ++value;",
+                '}; /* R"( */  // NOLINT(readability/braces)',
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == ""
+        assert cpplint.CleanseRawStrings(['/* R"( */ auto s = R"(// NOLINT)";']) == [
+            '/* R"( */ auto s = "";'
+        ]
+
     def testErrorSuppression(self):
         # Two errors on same line:
         self.TestLint(
