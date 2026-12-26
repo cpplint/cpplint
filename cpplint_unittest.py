@@ -7424,6 +7424,36 @@ def run_around_tests(pytestconfig: pytest.Config):
         ErrorCollector(None).VerifyAllCategoriesAreSeen()
 
 
+@pytest.mark.parametrize("exclude", ["", "exclude_files=first.cc\n"])
+def test_config_overrides_are_local_to_each_file(tmp_path, exclude):
+    (tmp_path / "CPPLINT.cfg").write_text("set noparent\n", encoding="utf-8")
+    subdir = tmp_path / "a"
+    subdir.mkdir()
+    (subdir / "CPPLINT.cfg").write_text(
+        "extensions=cc\nlinelength=120\n" + exclude, encoding="utf-8"
+    )
+    line = "//" + " word" * 18 + "\n"
+    (subdir / "first.cc").write_text(line, encoding="utf-8")
+    (tmp_path / "second.cpp").write_text(line, encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            cpplint.__file__,
+            "--filter=-,+whitespace/line_length",
+            "--linelength=80",
+            "a/first.cc",
+            "second.cpp",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert b"second.cpp:1:" in result.stderr
+    assert result.stderr.count(b"[whitespace/line_length]") == 1
+
+
 def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"

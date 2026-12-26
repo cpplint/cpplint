@@ -8,6 +8,7 @@ TBA
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
+* Keep directory-specific ``CPPLINT.cfg`` overrides from affecting subsequent files.
 * Use path-aware prefix checks instead of deprecated os.path.commonprefix(). (#445)
 * Fixed a whitespace/newline false positive for control conditions containing lambdas. (#410)
 * We now error on relative include paths (``./``, ``../``). (#432)

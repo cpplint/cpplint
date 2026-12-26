@@ -7716,12 +7716,29 @@ def ProcessFile(filename, vlevel, extra_check_functions=None):
                              arguments: filename, clean_lines, line, error
     """
 
+    global _line_length, _root, _valid_extensions, _hpp_headers
+    global _include_order, _third_party_headers_pattern
+
     _SetVerboseLevel(vlevel)
     _BackupFilters()
+    # Config files override command-line options for this file only.
+    old_length, old_root = _line_length, _root
+    old_extensions, old_headers = _valid_extensions, _hpp_headers
+    old_order, old_pattern = _include_order, _third_party_headers_pattern
+    try:
+        _ProcessFile(filename, extra_check_functions)
+    finally:
+        _line_length, _root = old_length, old_root
+        _valid_extensions, _hpp_headers = old_extensions, old_headers
+        _include_order, _third_party_headers_pattern = old_order, old_pattern
+        _RestoreFilters()
+
+
+def _ProcessFile(filename, extra_check_functions):
+    """Apply per-file configuration and lint the file unless it is excluded."""
     old_errors = _cpplint_state.error_count
 
     if not ProcessConfigOverrides(filename):
-        _RestoreFilters()
         return
 
     try:
@@ -7738,7 +7755,6 @@ def ProcessFile(filename, vlevel, extra_check_functions=None):
     except OSError:
         # TODO(aaronliu0130): Maybe make this have an exit code of 2 after all is done
         _cpplint_state.PrintError(f"Skipping input '{filename}': Can't open for reading\n")
-        _RestoreFilters()
         return
 
     # Note, if no dot is found, this will give the entire filename as the ext.
@@ -7758,7 +7774,6 @@ def ProcessFile(filename, vlevel, extra_check_functions=None):
     # count has increased after processing this file.
     if not _cpplint_state.quiet or old_errors != _cpplint_state.error_count:
         _cpplint_state.PrintInfo(f"Done processing {filename}\n")
-    _RestoreFilters()
 
 
 def PrintUsage(message):
