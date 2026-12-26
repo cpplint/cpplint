@@ -546,6 +546,27 @@ class TestCpplint(CpplintTestBase):
             "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
         )
 
+    def testRawStringOpenerInBlockComment(self):
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2014 Your Company.",
+                'long value; /* R"( */  // NOLINT(runtime/int)',
+                "long other;  // NOLINT(runtime/int)",
+                "if (value) {",
+                "  ++value;",
+                '}; /* R"( */  // NOLINT(readability/braces)',
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == ""
+        assert cpplint.CleanseRawStrings(['/* R"( */ auto s = R"(// NOLINT)";']) == [
+            '/* R"( */ auto s = "";'
+        ]
+
     def testErrorSuppression(self):
         # Two errors on same line:
         self.TestLint(

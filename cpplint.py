@@ -1989,6 +1989,15 @@ def IsCppString(line):
     return ((line.count('"') - line.count(r"\"") - line.count("'\"'")) & 1) == 1
 
 
+# Skip comments and quoted literals before looking for a raw string opener.
+# Only the raw string alternative captures a delimiter (which may be empty).
+_RE_RAW_STRING_TOKEN = re.compile(
+    r'\b(?:R|u8R|uR|UR|LR)"([^\s\\()]*)\('
+    r"|//.*|/\*.*?(?:\*/|$)"
+    r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+)
+
+
 def CleanseRawStrings(raw_lines):
     """Removes C++11 raw strings from lines.
 
@@ -2029,33 +2038,21 @@ def CleanseRawStrings(raw_lines):
         # Look for beginning of a raw string, and replace them with
         # empty strings.  This is done in a loop to handle multiple raw
         # strings on the same line.
-        while delimiter is None:
-            # Look for beginning of a raw string.
-            # See 2.14.15 [lex.string] for syntax.
-            #
-            # Once we have matched a raw string, we check the prefix of the
-            # line to make sure that the line is not part of a single line
-            # comment.  It's done this way because we remove raw strings
-            # before removing comments as opposed to removing comments
-            # before removing raw strings.  This is because there are some
-            # cpplint checks that requires the comments to be preserved, but
-            # we don't want to check comments that are inside raw strings.
-            matched = re.match(r'^(.*?)\b(?:R|u8R|uR|UR|LR)"([^\s\\()]*)\((.*)$', line)
-            if matched and not re.match(
-                r'^([^\'"]|\'(\\.|[^\'])*\'|"(\\.|[^"])*")*//', matched.group(1)
-            ):
-                delimiter = ")" + matched.group(2) + '"'
-
-                end = matched.group(3).find(delimiter)
-                if end >= 0:
-                    # Raw string ended on same line
-                    line = matched.group(1) + '""' + matched.group(3)[end + len(delimiter) :]
-                    delimiter = None
-                else:
-                    # Start of a multi-line raw string
-                    line = matched.group(1) + '""'
-            else:
+        while delimiter is None and 'R"' in line:
+            matched = next(
+                (m for m in _RE_RAW_STRING_TOKEN.finditer(line) if m.group(1) is not None),
+                None,
+            )
+            if not matched:
                 break
+            delimiter = ")" + matched.group(1) + '"'
+            end = line.find(delimiter, matched.end())
+            prefix = line[: matched.start()] + '""'
+            if end >= 0:
+                line = prefix + line[end + len(delimiter) :]
+                delimiter = None
+            else:
+                line = prefix
 
         lines_without_raw_strings.append(line)
 
