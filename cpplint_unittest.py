@@ -1202,6 +1202,44 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("nonstd :: string_view name;", "")
         self.TestIncludeWhatYouUse("absl::string_view string_view;", "")
 
+    def testIncludeWhatYouUseStringViewNestedStdNamespace(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "compat::std::string_view name;",
+            "::compat::std::string_view name;",
+            "compat:: std::string_view name;",
+            "compat :: std :: string_view name;",
+            "Compat<int>::std::string_view name;",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+        for code in (
+            "::std::string_view name;",
+            ":: std :: string_view name;",
+            "const ::std::string_view name;",
+            "Wrapper<::std::string_view> name;",
+            "void f(compat::std::string_view a, std::string_view b);",
+            "void f(compat::std::string_view a, ::std::string_view b);",
+            "void f(std::string_view a, compat::std::string_view b);",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+
+    def testIncludeWhatYouUseStringViewImportedFromOtherNamespace(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "using absl::string_view;",
+            "using ::absl::string_view;",
+            "using string_view = absl::string_view;",
+        ):
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", "")
+            self.TestIncludeWhatYouUse(code + "\nvoid f(std::string_view name);", warning)
+        for code in (
+            "using std::string_view;",
+            "using ::std::string_view;",
+            "using string_view = std::string_view;",
+            "using View = absl::string_view;",
+        ):
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
+
     def testIncludeWhatYouUseStringViewMixedNamespaces(self):
         warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
         for code in (

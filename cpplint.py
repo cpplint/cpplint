@@ -7072,6 +7072,16 @@ for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
         for _type_or_obj in _types_or_objs
     )
 
+# Match 'std::string_view' and '::std::string_view', but not
+# 'compat::std::string_view'.
+_RE_PATTERN_STD_STRING_VIEW = re.compile(
+    r"(?<![\w>]::)(?<![\w>]::\s)(?<![\w>]\s::\s)\bstd\s*::\s*string_view\b"
+)
+# Match 'using absl::string_view;' and 'using string_view = absl::string_view;'.
+_RE_PATTERN_USING_STRING_VIEW = re.compile(
+    r"\busing\s+(?:string_view\s*=)?[\w\s:]+::\s*string_view\s*;"
+)
+
 _re_pattern_functions: list[tuple[re.Pattern, str, str]] = []
 for _header, _functions in _HEADERS_FUNCTIONS:
     # Match printf(..., ...), but not foo->printf, foo.printf or
@@ -7157,6 +7167,8 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     """
     required = {}  # A map of header name to linenumber and the template entity.
     # Example of required: { '<functional>': (1219, 'less<>') }
+    # Whether an unqualified string_view comes from a non-STL namespace.
+    has_other_string_view = False
 
     for linenum in range(clean_lines.NumLines()):
         line = clean_lines.elided[linenum]
@@ -7172,7 +7184,11 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
                 # Search the whole line for standard qualified uses; keep the
                 # first-match heuristic for unqualified names.
                 prefix = line[: matched.start()].rstrip()
-                if not prefix.endswith("::") or re.search(r"\bstd\s*::\s*string_view\b", line):
+                if _RE_PATTERN_STD_STRING_VIEW.search(line):
+                    required[header] = (linenum, item)
+                elif _RE_PATTERN_USING_STRING_VIEW.search(line):
+                    has_other_string_view = True
+                elif not has_other_string_view and not prefix.endswith("::"):
                     required[header] = (linenum, item)
                 continue
 
