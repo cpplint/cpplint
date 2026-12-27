@@ -4915,6 +4915,28 @@ void g(
         )
         self.TestMultiLineLint(
             """
+namespace demo {
+void first(int a,
+           int n = {});
+void second(int a,
+            int n);
+}  // namespace demo""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+namespace demo {
+#define CALL(x) foo(x, {})
+void single(int n = {});
+void nested(int a,
+            Pair p = {{}, {}});
+void second(int a,
+            int n);
+}  // namespace demo""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
 #define DECLARE(...) __VA_ARGS__
 struct B1 {};
 struct B2 {};
@@ -8310,6 +8332,40 @@ class TestNestingState:
             ]
         )
         assert not cpplint._ClosesLikeFunctionBody(truncated_body, 1)
+
+    def testSameLineBracesInParentheses(self):
+        self.UpdateWithLines(
+            [
+                "namespace demo {",
+                "#define CALL(x) foo(x, {})",
+                "void single(int n = {});",
+                "void first(int a,",
+                "           int n = {});",
+                "void nested(int a,",
+                "            Pair p = {{}, {}});",
+                "void second(int a,",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 1
+        assert self.nesting_state.stack[0].open_parentheses == 1
+        self.UpdateWithLines(["            int n);"])
+        assert self.nesting_state.previous_open_parentheses == 1
+        assert self.nesting_state.stack[0].open_parentheses == 0
+        self.UpdateWithLines(["}  // namespace demo"])
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 0
+
+        self.UpdateWithLines(
+            [
+                "void first(int a,",
+                "           int n = {});",
+                "void second(int a,",
+            ]
+        )
+        assert len(self.nesting_state.stack) == 0
+        assert self.nesting_state.open_parentheses == 1
+        self.UpdateWithLines(["            int n);"])
+        assert self.nesting_state.open_parentheses == 0
 
     def testPreprocessor(self):
         assert len(self.nesting_state.pp_stack) == 0

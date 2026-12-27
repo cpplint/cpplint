@@ -3701,6 +3701,16 @@ class NestingState:
                     0, self.open_parentheses + self.popped_top.open_parentheses
                 )
 
+    def _PushWithRemainingParens(self, new_block: _BlockInfo, rest_parens: int):
+        """Push a new block while moving parens from the unconsumed line tail into it."""
+        if rest_parens:
+            if self.stack:
+                self.stack[-1].open_parentheses -= rest_parens
+            else:
+                self.open_parentheses = max(0, self.open_parentheses - rest_parens)
+            new_block.open_parentheses += rest_parens
+        self.stack.append(new_block)
+
     def _PopWithRemainingParens(self, rest_parens: int):
         """Pop the top block while returning parens from the unconsumed line tail."""
         self.stack[-1].open_parentheses -= rest_parens
@@ -3937,6 +3947,9 @@ class NestingState:
             return None
 
         token = searched.group(1)
+        rest = line[searched.end(0) :]
+        is_pp = self._IsPreprocessorLine(clean_lines, linenum)
+        rest_parens = 0 if is_pp else rest.count("(") - rest.count(")")
         if token == "{":
             # If namespace or class hasn't seen an opening brace yet, mark
             # namespace/class head as complete.  Push a new block onto the
@@ -3944,21 +3957,21 @@ class NestingState:
             if not self.SeenOpenBrace():
                 # End of initializer list wrap if present
                 if isinstance(self.stack[-1], _MemInitListInfo):
-                    self._Pop()
+                    self._PopWithRemainingParens(rest_parens)
                 self.stack[-1].seen_open_brace = True
-            elif re.match(r'^extern\s*"[^"]*"\s*\{', line):
-                self.stack.append(_ExternCInfo(linenum))
             else:
-                self.stack.append(_BlockInfo(linenum, True))
-                if _MATCH_ASM.match(line):
-                    self.stack[-1].inline_asm = _BLOCK_ASM
+                if re.match(r'^extern\s*"[^"]*"\s*\{', line):
+                    new_block: _BlockInfo = _ExternCInfo(linenum)
+                else:
+                    new_block = _BlockInfo(linenum, True)
+                    if _MATCH_ASM.match(line):
+                        new_block.inline_asm = _BLOCK_ASM
+                self._PushWithRemainingParens(new_block, rest_parens)
         elif token == ";":
             # If we haven't seen an opening brace yet, but we already saw
             # a semicolon, this is probably a forward declaration.  Pop
             # the stack for these.
             if not self.SeenOpenBrace():
-                rest = line[searched.end(0) :]
-                rest_parens = rest.count("(") - rest.count(")")
                 self._PopWithRemainingParens(rest_parens)
         elif token == ")":
             # Similarly, if we haven't seen an opening brace yet, but we
@@ -3971,8 +3984,6 @@ class NestingState:
                 and not self.stack[-1].seen_open_brace
                 and isinstance(self.stack[-1], _ClassInfo)
             ):
-                rest = line[searched.end(0) :]
-                rest_parens = rest.count("(") - rest.count(")")
                 depth_at_close = self.stack[-1].open_parentheses - rest_parens
                 if self.stack[-1].ShouldPopOnCloseParen(depth_at_close):
                     self._PopWithRemainingParens(rest_parens)
@@ -3980,10 +3991,8 @@ class NestingState:
             # Perform end of block checks and pop the stack.
             if self.stack:
                 self.stack[-1].CheckEnd(filename, clean_lines, linenum, error)
-                rest = line[searched.end(0) :]
-                rest_parens = rest.count("(") - rest.count(")")
                 self._PopWithRemainingParens(rest_parens)
-        return line[searched.end(0) :]
+        return rest
 
     # TODO(google): Update() is too long, but we will refactor later.
     def Update(self, filename: str, clean_lines: CleansedLines, linenum: int, error):
