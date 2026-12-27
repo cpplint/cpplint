@@ -5361,6 +5361,22 @@ func2();""",
                 return matched.group(1)
         return None
 
+    @pytest.mark.parametrize(
+        ("ending", "too_long"),
+        [("#endif  /* {} */", False), ("#endif   // {}", False), ("#endif  // {}OTHER", True)],
+    )
+    def testHeaderGuardLineLength(self, ending, too_long):
+        filename = "a" * 80 + ".h"
+        guard = self.GetBuildHeaderGuardPreprocessorSymbol(filename)
+        errors = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            filename,
+            "h",
+            [f"#ifndef {guard}", f"#define {guard}", ending.format(guard), ""],
+            errors,
+        )
+        assert any("whitespace/line_length" in error for error in errors.ResultList()) is too_long
+
     def testBuildHeaderGuard(self):
         file_path = "mydir/foo.h"
         expected_guard = self.GetBuildHeaderGuardPreprocessorSymbol(file_path)
