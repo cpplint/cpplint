@@ -5132,7 +5132,8 @@ func2();""",
         if field == "filename":
             state.AddJUnitFailure(text + "\r", 5, "message", "category", 3)
             root = ET.fromstring(state.FormatJUnitXML())
-            assert root.find("testcase").attrib["name"] == expected + "\r"
+            escaped = r"\u0000\u0001\u0008\u000b\u000c\u000e\u001b\u001f\ud800\udfff\ufffe\uffff"
+            assert root.find("testcase").attrib["name"] == escaped + valid + "\r"
         elif field == "failure":
             state.AddJUnitFailure("file", 5, text, "category", 3)
             root = ET.fromstring(state.FormatJUnitXML())
@@ -5142,10 +5143,32 @@ func2();""",
             root = ET.fromstring(state.FormatJUnitXML())
             assert root.findtext("testcase/error") == expected
 
+    def testJUnitXMLStableTestcaseNames(self):
+        # Only files with findings appear in a report. Fixing one must not rename the rest.
+        names = {}
+        for lines in ((1, 2, 3), (2, 3), (2,), (3, 2, 1)):
+            state = cpplint._CppLintState()
+            for line in lines:
+                state.AddJUnitFailure(f"bad{chr(line)}.cc", line, "message", "category", 3)
+
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.attrib["tests"] == root.attrib["failures"] == str(len(lines))
+            for case, line in zip(root.findall("testcase"), lines, strict=True):
+                assert case.findtext("failure") == f"{line}: message [category] [3]"
+                name = case.attrib["name"]
+                assert names.setdefault(line, name) == name
+
+        assert names == {1: r"bad\u0001.cc", 2: r"bad\u0002.cc", 3: r"bad\u0003.cc"}
+
     def testJUnitXMLFilenameCollisions(self):
         filenames = (
             "bad\x01.cc",
             "bad\x02.cc",
+            r"bad\u0001.cc",
+            r"bad\u0001.cc (1)",
+            "raw\udc80\udcff.cc",
+            "mixed\x01\\u0002.cc",
+            "mixed\\u0001\x02.cc",
             "bad\ufffd.cc",
             "bad\ufffd.cc (1)",
             "other\x01.cc",
@@ -5178,7 +5201,11 @@ func2();""",
         assert names_by_file[0] == names_by_file[1]
         assert names_by_file[0]["bad\ufffd.cc"] == "bad\ufffd.cc"
         assert names_by_file[0]["bad\ufffd.cc (1)"] == "bad\ufffd.cc (1)"
-        assert names_by_file[0]["unique\x01.cc"] == "unique\ufffd.cc"
+        assert names_by_file[0]["unique\x01.cc"] == r"unique\u0001.cc"
+        assert names_by_file[0]["raw\udc80\udcff.cc"] == r"raw\udc80\udcff.cc"
+        assert names_by_file[0][r"bad\u0001.cc"] == r"bad\u0001.cc"
+        assert names_by_file[0][r"bad\u0001.cc (1)"] == r"bad\u0001.cc (1)"
+        assert names_by_file[0]["bad\x01.cc"] == r"bad\u0001.cc (2)"
         assert names_by_file[0]["plain.cc"] == "plain.cc"
 
     def testQuiet(self):
