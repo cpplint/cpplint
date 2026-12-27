@@ -6620,6 +6620,15 @@ class TestCheckForFunctionLengths(CpplintTestBase):
         )
         self.TestFunctionLengthCheckDefinitionOK(3)
 
+    @pytest.fixture
+    def int_digit_limit(self):
+        """Uses Python's default limit, which the environment can change."""
+        previous = sys.get_int_max_str_digits()
+        sys.set_int_max_str_digits(sys.int_info.default_max_str_digits)
+        yield
+        sys.set_int_max_str_digits(previous)
+
+    @pytest.mark.usefixtures("int_digit_limit")
     @pytest.mark.parametrize("limit", ["0", "-1", "two", "9" * 5000])
     def testInvalidMaxFunctionLines(self, limit):
         with pytest.raises(SystemExit, match="must be a positive integer"):
