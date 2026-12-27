@@ -7318,6 +7318,30 @@ class TestNestingState:
         assert len(self.nesting_state.stack) == 0
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+@pytest.mark.parametrize("prefix", [b"", codecs.BOM_UTF8])
+def test_stdin_first_include(tmp_path, prefix, encoding):
+    (tmp_path / "CPPLINT.cfg").write_text("set noparent\n", encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            cpplint.__file__,
+            "--filter=-,+build/include_what_you_use,+readability/utf8",
+            "-",
+        ],
+        env={**os.environ, "PYTHONIOENCODING": encoding + ":strict"},
+        # Without a BOM, the input must still use the pipe's encoding.
+        input=prefix
+        + "#include <vector>\n// café\nstd::vector<int> values;\n".encode(
+            "utf-8" if prefix else encoding
+        ),
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 class TestQuiet:
     @pytest.fixture(autouse=True)
     def setUp(self):
