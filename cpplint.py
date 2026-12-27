@@ -1997,8 +1997,9 @@ _RE_RAW_STRING_TOKEN = re.compile(
     r"|(?P<split>\b(?:u8?|(?:u8|[uUL])?R)|/)\\$"
     r"|\b[0-9][\w.]*(?:'[\w.]+)*(?P<number>'?\\$)"
     r"|//.*|(?P<comment>/\*)"
-    r"|\b[0-9][\w.]*(?:'\w+)+"
+    r"|\b[0-9][\w.]*(?:'[\w.]+)+"
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
+    r"""|(?P<unmatched>["'])"""
 )
 
 
@@ -2066,7 +2067,8 @@ def CleanseRawStrings(raw_lines):
                 (m for m in _RE_RAW_STRING_TOKEN.finditer(line, start) if m.lastgroup),
                 None,
             )
-            if not matched:
+            # An unmatched quote (as in #error don't) hides the rest of this line only.
+            if not matched or matched.lastgroup == "unmatched":
                 break
             if matched.lastgroup == "split":
                 # The next line may complete a raw string prefix or a comment opener.

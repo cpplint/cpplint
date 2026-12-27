@@ -555,6 +555,21 @@ class TestCpplint(CpplintTestBase):
                 '"");',
             ]
 
+    def testRawStringAfterUnmatchedQuote(self):
+        # A quote in a diagnostic must not start a block comment on later lines.
+        for first in ("#error don't /*", '#error missing " /*'):
+            lines = [first, 'auto s = R"(', "// NOLINTBEGIN(runtime/int)", ')";']
+            assert cpplint.CleanseRawStrings(lines) == [first, 'auto s = ""', '""', '"";']
+
+    def testRawStringAfterHexFraction(self):
+        start = "auto x = 0x1'2.A'Bp0; "
+        lines = [start + "auto s = R\"(it's", "// NOLINTBEGIN(runtime/int)", ')";']
+        assert cpplint.CleanseRawStrings(lines) == [start + 'auto s = ""', '""', '"";']
+        errors = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData("test.cc", "cc", lines + ["long visible;", ""], errors)
+        assert sum("[runtime/int]" in e for e in errors.ResultList()) == 1
+        assert not any("[readability/nolint]" in e for e in errors.ResultList())
+
     def testRawStringAfterSplicedLine(self):
         for first, second in (
             ('const char* s = "continued \\', 'literal /* text";'),
