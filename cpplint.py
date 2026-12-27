@@ -7113,6 +7113,7 @@ _KEYWORDS_BEFORE_GLOBAL_SCOPE = frozenset(
         "return",
         "sizeof",
         "static",
+        "template",
         "thread_local",
         "throw",
         "typedef",
@@ -7202,10 +7203,15 @@ def _IsInNamedScope(prefix):
     prefix = prefix.rstrip()
     if not prefix.endswith("::"):
         return False
-    prefix = prefix[:-2]
+    prefix = prefix[:-2].rstrip()
     if prefix.endswith(">"):
-        return True
-    matched = re.search(r"\b\w+$", prefix.rstrip())
+        # 'Compat<int> ::std' is in a named scope, but 'template <typename T> ::std',
+        # 'x > ::std' and 'a < b && x > ::std' aren't.
+        start, _ = FindStartOfExpressionInLine(prefix, len(prefix) - 1, [])
+        if start < 0 or prefix[start - 1 : start + 2] == " < ":
+            return False
+        prefix = prefix[:start].rstrip()
+    matched = re.search(r"\b\w+$", prefix)
     return bool(matched) and matched[0] not in _KEYWORDS_BEFORE_GLOBAL_SCOPE
 
 
@@ -7244,7 +7250,8 @@ def _FindStdStringViewLines(clean_lines):
                 continue
 
             if matched["imported"]:
-                if re.findall(r"\w+", matched["imported"]) == ["std"]:
+                scopes = re.findall(r"\w+", matched["imported"])
+                if [s for s in scopes if s not in _KEYWORDS_BEFORE_GLOBAL_SCOPE] == ["std"]:
                     linenums.add(linenum)
                 elif import_depth is None:
                     import_depth = depth

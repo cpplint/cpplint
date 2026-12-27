@@ -1212,6 +1212,9 @@ class TestCpplint(CpplintTestBase):
             "compat :: std :: string_view name;",
             "compat  ::  std::string_view name;",
             "Compat<int>::std::string_view name;",
+            "Compat<int> ::std::string_view name;",
+            "Compat <int>::std::string_view name;",
+            "Compat<std::vector<int>> :: std::string_view name;",
         ):
             self.TestIncludeWhatYouUse(code, "")
         for code in (
@@ -1223,7 +1226,10 @@ class TestCpplint(CpplintTestBase):
             "sizeof ::std::string_view{};",
             "if (a and not ::std::string_view(p).empty()) {",
             "class Name : public ::std::string_view {",
+            "if (x > ::std::string_view(p)) {",
+            "if (a < b && x > ::std::string_view(p)) {",
             "template <typename T> ::std::string_view f(T t);",
+            "template <typename T>::std::string_view f(T t);",
             "Wrapper<::std::string_view> name;",
             "void f(compat::std::string_view a, std::string_view b);",
             "void f(compat::std::string_view a, ::std::string_view b);",
@@ -1236,6 +1242,7 @@ class TestCpplint(CpplintTestBase):
         for code in (
             "using absl::string_view;",
             "using ::absl::string_view;",
+            "using typename absl::string_view;",
             "using string_view = absl::string_view;",
         ):
             self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", "")
@@ -1243,7 +1250,9 @@ class TestCpplint(CpplintTestBase):
         for code in (
             "using std::string_view;",
             "using ::std::string_view;",
+            "using typename std::string_view;",
             "using string_view = std::string_view;",
+            "using string_view = const std::string_view;",
             "using View = absl::string_view;",
         ):
             self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
