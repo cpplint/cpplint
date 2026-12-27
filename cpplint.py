@@ -7073,23 +7073,29 @@ for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
     )
 
 # Match braces, 'using absl::string_view;', 'using string_view = absl::string_view;'
-# and any other string_view together with the scope in front of it.
+# and any other string_view, with 'std::' if that's right in front of it.
 _RE_PATTERN_STRING_VIEW = re.compile(
     r"[{}]"
     r"|\busing\s+(?:string_view\s*=)?(?P<imported>[\w\s:]*::\s*)string_view\s*;"
-    r"|(?P<scope>(?:(?:\b\w+\s*|>)?::\s*)*)\bstring_view\b"
+    r"|(?P<std>\bstd\s*::\s*)?\bstring_view\b"
 )
 # Keywords that may precede a leading '::', as in 'const ::std::string_view'.
 _KEYWORDS_BEFORE_GLOBAL_SCOPE = frozenset(
     (
+        "and",
+        "bitand",
+        "bitor",
         "case",
         "co_await",
         "co_return",
         "co_yield",
+        "compl",
         "const",
         "consteval",
         "constexpr",
         "constinit",
+        "delete",
+        "do",
         "else",
         "explicit",
         "extern",
@@ -7097,9 +7103,15 @@ _KEYWORDS_BEFORE_GLOBAL_SCOPE = frozenset(
         "inline",
         "mutable",
         "new",
+        "not",
         "operator",
+        "or",
+        "private",
+        "protected",
+        "public",
         "register",
         "return",
+        "sizeof",
         "static",
         "thread_local",
         "throw",
@@ -7108,6 +7120,7 @@ _KEYWORDS_BEFORE_GLOBAL_SCOPE = frozenset(
         "using",
         "virtual",
         "volatile",
+        "xor",
     )
 )
 
@@ -7177,6 +7190,25 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
+def _IsInNamedScope(prefix):
+    """Checks if the name after prefix belongs to a namespace or a class.
+
+    Args:
+      prefix: The part of the line in front of the name.
+
+    Returns:
+      True for 'compat::' and 'Compat<int>::', False for 'const ::' and ''.
+    """
+    prefix = prefix.rstrip()
+    if not prefix.endswith("::"):
+        return False
+    prefix = prefix[:-2]
+    if prefix.endswith(">"):
+        return True
+    matched = re.search(r"\b\w+$", prefix.rstrip())
+    return bool(matched) and matched[0] not in _KEYWORDS_BEFORE_GLOBAL_SCOPE
+
+
 def _FindStdStringViewLines(clean_lines):
     """Finds the lines that use std::string_view.
 
@@ -7211,16 +7243,19 @@ def _FindStdStringViewLines(clean_lines):
                     import_depth = None
                 continue
 
-            scope = matched["imported"] or matched["scope"]
-            names = re.findall(r"\w+|>", scope)
-            if names and names[0] in _KEYWORDS_BEFORE_GLOBAL_SCOPE:
-                del names[0]
-            if names == ["std"]:
-                linenums.add(linenum)
-            elif matched["imported"]:
-                if import_depth is None:
+            if matched["imported"]:
+                if re.findall(r"\w+", matched["imported"]) == ["std"]:
+                    linenums.add(linenum)
+                elif import_depth is None:
                     import_depth = depth
-            elif not scope and is_first and import_depth is None:
+            elif matched["std"]:
+                if not _IsInNamedScope(line[: matched.start()]):
+                    linenums.add(linenum)
+            elif (
+                is_first
+                and import_depth is None
+                and not line[: matched.start()].rstrip().endswith("::")
+            ):
                 linenums.add(linenum)
             is_first = False
     return linenums
