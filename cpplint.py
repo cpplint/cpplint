@@ -205,7 +205,9 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
 
     max-function-lines=digits
       Enable readability/fn_size with a fixed positive limit on non-comment
-      lines per function, independent of verbosity.
+      lines per function, independent of verbosity. Lines are counted by the
+      existing readability/fn_size rules, so an opening brace on its own line
+      or a wrapped signature line counts too.
 
     recursive
       Search for files to lint recursively. Each directory given in the list
@@ -1074,9 +1076,13 @@ def ProcessLengthOption(opt, val):
             PrintUsage("Line length must be digits.")
     else:
         global _max_function_lines
-        if not val.isdecimal() or int(val) < 1:
+        try:
+            limit = int(val) if val.isdecimal() else 0
+        except ValueError:  # More digits than Python converts by default.
+            limit = 0
+        if limit < 1:
             PrintUsage("Maximum function length must be a positive integer.")
-        _max_function_lines = int(val)
+        _max_function_lines = limit
 
 
 def ProcessHppHeadersOption(val):

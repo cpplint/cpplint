@@ -6620,9 +6620,9 @@ class TestCheckForFunctionLengths(CpplintTestBase):
         )
         self.TestFunctionLengthCheckDefinitionOK(3)
 
-    @pytest.mark.parametrize("limit", ["0", "-1", "two"])
+    @pytest.mark.parametrize("limit", ["0", "-1", "two", "9" * 5000])
     def testInvalidMaxFunctionLines(self, limit):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit, match="must be a positive integer"):
             cpplint.ParseArguments([f"--max-function-lines={limit}", "foo.cc"])
 
     def testFunctionLengthCheckDeclaration(self):
