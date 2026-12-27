@@ -1993,7 +1993,8 @@ def IsCppString(line):
 # strings, block comments and backslash-spliced tokens can span lines.
 _RE_RAW_STRING_TOKEN = re.compile(
     r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
-    r'|(?P<splice>//.*|"(?:\\.|[^"\\])*\\?)(?<=\\)$'
+    r"""|(?P<splice>//.*|"(?:\\.|[^"\\])*\\?|'(?:\\.|[^'\\])*\\?)(?<=\\)$"""
+    r"|(?P<split>\b(?:u8|[uUL])?R|/)\\$"
     r"|//.*|(?P<comment>/\*)"
     r"|\b[0-9][\w.]*(?:'\w+)+"
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
@@ -2044,6 +2045,9 @@ def CleanseRawStrings(raw_lines):
         # Keep physical lines unchanged so diagnostics retain their line numbers.
         carried = continuation
         continuation = ""
+        # A pipe on Unix can leave the CR of a CRLF splice after splitting on LF.
+        if line.endswith("\\\r"):
+            line = line[:-1]
         line = carried + line
         start = 0
         while delimiter is None and (
@@ -2052,6 +2056,8 @@ def CleanseRawStrings(raw_lines):
             if in_block_comment:
                 end = line.find("*/", start)
                 if end < 0:
+                    if line.endswith("*\\", start):
+                        continuation = "*"
                     break
                 in_block_comment = False
                 start = end + 2
@@ -2061,12 +2067,16 @@ def CleanseRawStrings(raw_lines):
             )
             if not matched:
                 break
+            if matched.lastgroup == "split":
+                # The next line may complete a raw string prefix or a comment opener.
+                continuation = matched["split"]
+                break
             if matched.lastgroup == "splice":
                 token = matched["splice"]
-                continuation = "//" if token.startswith("//") else '"'
+                continuation = "//" if token.startswith("//") else token[0]
                 # The final backslash splices the line. An odd number left
                 # before the newline escapes the next character.
-                if continuation == '"' and (len(token) - len(token.rstrip("\\"))) % 2 == 0:
+                if continuation != "//" and (len(token) - len(token.rstrip("\\"))) % 2 == 0:
                     continuation += "\\"
                 break
             if matched.lastgroup == "comment":
@@ -2074,6 +2084,16 @@ def CleanseRawStrings(raw_lines):
                 start = matched.end()
                 continue
 
+            if matched.start() < len(carried):
+                # Replace the split prefix on its own line. Empty splices
+                # between it and the opening quote still count as lines.
+                index = -1
+                while lines_without_raw_strings[index] == "\\":
+                    lines_without_raw_strings[index] = '""'
+                    index -= 1
+                previous = lines_without_raw_strings[index]
+                lines_without_raw_strings[index] = previous.removesuffix(carried + "\\") + '""'
+                carried = ""
             delimiter = ")" + matched["delimiter"] + '"'
             end = line.find(delimiter, matched.end())
             prefix = line[: matched.start()] + '""'

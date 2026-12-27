@@ -588,12 +588,50 @@ class TestCpplint(CpplintTestBase):
             "long real;",
         ]
         assert cpplint.CleanseRawStrings(lines) == lines
-        cpplint.ProcessFileData("test.cc", "cc", lines, ErrorCollector(self.assertTrue))
-        assert not cpplint.IsErrorSuppressedByNolint("runtime/int", 6)
+        errors = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData("test.cc", "cc", lines, errors)
+        assert [e for e in errors.ResultList() if "[runtime/int]" in e] == [
+            "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
+        ]
+        assert not cpplint.IsErrorSuppressedByNolint("runtime/int", len(lines))
 
         assert cpplint.CleanseRawStrings(
             ["int x; /* note", 'R"( */ auto s = R"tag(// NOLINT)tag";']
         ) == ["int x; /* note", 'R"( */ auto s = "";']
+
+    def testSplicedTokensBeforeRawString(self):
+        for first, second in (
+            ("char c = '\\", "\"'; "),
+            ("int x; /* note *\\", "/ "),
+            ("int x; /\\", '* ignore R"( */ '),
+        ):
+            start = second + "const char* s = "
+            lines = [first, start + 'R"(', "long hidden;", ')";', "long visible;"]
+            assert cpplint.CleanseRawStrings(lines) == [
+                first,
+                start + '""',
+                '""',
+                '"";',
+                "long visible;",
+            ]
+
+    def testSplicedRawStringPrefix(self):
+        for prefix in ("R", "u8R", "LR", "uR", "UR"):
+            lines = [
+                "auto s = " + prefix + "\\",
+                '"tag(// NOLINTBEGIN(runtime/int)',
+                ')tag";',
+                "long real;",
+            ]
+            assert cpplint.CleanseRawStrings(lines) == ['auto s = ""', '""', '"";', "long real;"]
+            errors = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData("test.cc", "cc", lines, errors)
+            assert sum("[runtime/int]" in e for e in errors.ResultList()) == 1
+            assert not any("[readability/nolint]" in e for e in errors.ResultList())
+
+        assert cpplint.CleanseRawStrings(
+            ["auto s = R\\\r", "\\\r", '"(example)";  // NOLINTNEXTLINE']
+        ) == ['auto s = ""', '""', '"";  // NOLINTNEXTLINE']
 
     def testRawStringOpenerInBlockComment(self):
         error_collector = ErrorCollector(self.assertTrue)
