@@ -1994,7 +1994,8 @@ def IsCppString(line):
 _RE_RAW_STRING_TOKEN = re.compile(
     r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
     r"""|(?P<splice>//.*|"(?:\\.|[^"\\])*\\?|'(?:\\.|[^'\\])*\\?)(?<=\\)$"""
-    r"|(?P<split>\b(?:u8|[uUL])?R|/)\\$"
+    r"|(?P<split>\b(?:u8?|(?:u8|[uUL])?R)|/)\\$"
+    r"|\b[0-9][\w.]*(?:'[\w.]+)*(?P<number>'?\\$)"
     r"|//.*|(?P<comment>/\*)"
     r"|\b[0-9][\w.]*(?:'\w+)+"
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
@@ -2071,6 +2072,11 @@ def CleanseRawStrings(raw_lines):
                 # The next line may complete a raw string prefix or a comment opener.
                 continuation = matched["split"]
                 break
+            if matched.lastgroup == "number":
+                # A splice on either side of a digit separator still joins one
+                # number. A single digit keeps that context for the scanner.
+                continuation = "0"
+                break
             if matched.lastgroup == "splice":
                 token = matched["splice"]
                 continuation = "//" if token.startswith("//") else token[0]
@@ -2085,14 +2091,14 @@ def CleanseRawStrings(raw_lines):
                 continue
 
             if matched.start() < len(carried):
-                # Replace the split prefix on its own line. Empty splices
-                # between it and the opening quote still count as lines.
+                # The prefix can span several splices, even between u and 8.
+                remaining = len(carried)
                 index = -1
-                while lines_without_raw_strings[index] == "\\":
-                    lines_without_raw_strings[index] = '""'
+                while remaining:
+                    previous = lines_without_raw_strings[index][:-1]  # Drop the splice.
+                    lines_without_raw_strings[index] = previous[:-remaining] + '""'
+                    remaining = max(0, remaining - len(previous))
                     index -= 1
-                previous = lines_without_raw_strings[index]
-                lines_without_raw_strings[index] = previous.removesuffix(carried + "\\") + '""'
                 carried = ""
             delimiter = ")" + matched["delimiter"] + '"'
             end = line.find(delimiter, matched.end())

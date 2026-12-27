@@ -615,6 +615,24 @@ class TestCpplint(CpplintTestBase):
                 "long visible;",
             ]
 
+    def testSplicedDigitSeparatorBeforeRawString(self):
+        for left, right in (("1'", "000"), ("0xA", "'B"), ("1'234'", "567")):
+            first = f"auto s = F({left}\\"
+            second = f"{right}, "
+            lines = [first, second + "R\"(it's", "// NOLINTBEGIN(runtime/int)", ')");']
+            assert cpplint.CleanseRawStrings(lines) == [first, second + '""', '""', '"");']
+
+    def testSplicedEncodingPrefix(self):
+        for parts in (["u", "8R"], ["u8", "R"], ["u", "8", "R"], ["u", "", "8R", ""]):
+            prefix = "\\\n".join(parts)
+            lines = (f'auto s = {prefix}"(\n// NOLINTBEGIN(runtime/int)\n)";\nlong x;').splitlines()
+            expected = ['auto s = ""'] + ['""'] * len(parts) + ['"";', "long x;"]
+            assert cpplint.CleanseRawStrings(lines) == expected
+            errors = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData("test.cc", "cc", lines, errors)
+            assert sum("[runtime/int]" in e for e in errors.ResultList()) == 1
+            assert not any("[readability/nolint]" in e for e in errors.ResultList())
+
     def testSplicedRawStringPrefix(self):
         for prefix in ("R", "u8R", "LR", "uR", "UR"):
             lines = [
