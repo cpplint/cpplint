@@ -1197,6 +1197,22 @@ class TestCpplint(CpplintTestBase):
         self.TestIncludeWhatYouUse("#include <string_view>\nstd::string_view name;", "")
         self.TestIncludeWhatYouUse("absl::string_view name;", "")
 
+    def testIncludeWhatYouUseStringViewNonStdNamespace(self):
+        self.TestIncludeWhatYouUse("nonstd::string_view name;", "")
+        self.TestIncludeWhatYouUse("nonstd :: string_view name;", "")
+        self.TestIncludeWhatYouUse("absl::string_view string_view;", "")
+
+    def testIncludeWhatYouUseStringViewMixedNamespaces(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "void f(absl::string_view a, std::string_view b);",
+            "void f(std::string_view b, absl::string_view a);",
+            "void f(nonstd::string_view a, std :: string_view b);",
+            "string_view name;",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+            self.TestIncludeWhatYouUse("#include <string_view>\n" + code, "")
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>

@@ -7149,6 +7149,14 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         _re_patterns.extend(_re_pattern_functions)
         for pattern, item, header in _re_patterns:
             matched = pattern.search(line)
+            if matched and header == "<string_view>":
+                # Search the whole line for standard qualified uses; keep the
+                # first-match heuristic for unqualified names.
+                prefix = line[: matched.start()].rstrip()
+                if not prefix.endswith("::") or re.search(r"\bstd\s*::\s*string_view\b", line):
+                    required[header] = (linenum, item)
+                continue
+
             if matched:
                 # Don't warn about strings in non-STL namespaces:
                 # (We check only the first match per line; good enough.)
