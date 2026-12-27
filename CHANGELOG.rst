@@ -5,6 +5,9 @@ Changelog
 TBA
 ===
 
+* Exempt C and C++ header guard closing comments from line length checks
+  and require a complete guard name in those comments. (#44)
+
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)

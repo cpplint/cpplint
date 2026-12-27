@@ -197,7 +197,8 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
 
     linelength=digits
       This is the allowed line length for the project. The default value is
-      80 characters.
+      80 characters. Header guards, including closing comments using
+      // or /* ... */, are exempt from the limit.
 
       Examples:
         --linelength=120
@@ -2601,6 +2602,10 @@ def GetHeaderGuardCPPVariable(filename):
     return re.sub(r"[^a-zA-Z0-9]", "_", file_path_from_root).upper() + "_"
 
 
+_HEADER_GUARD_END_CPP = r"#endif\s*//\s*{}(_)?\b"
+_HEADER_GUARD_END_C = r"#endif\s*/\*\s*{}(_)?\s*\*/"
+
+
 def CheckForHeaderGuard(filename, clean_lines, error, cppvar):
     """Checks that the file contains a header guard.
 
@@ -2677,7 +2682,7 @@ def CheckForHeaderGuard(filename, clean_lines, error, cppvar):
 
     # Check for "//" comments on endif line.
     ParseNolintSuppressions(filename, raw_lines[endif_linenum], endif_linenum, error)
-    match = re.match(r"#endif\s*//\s*" + cppvar + r"(_)?\b", endif)
+    match = re.match(_HEADER_GUARD_END_CPP.format(cppvar), endif)
     if match:
         if match.group(1) == "_":
             # Issue low severity warning for deprecated double trailing underscore
@@ -2701,7 +2706,7 @@ def CheckForHeaderGuard(filename, clean_lines, error, cppvar):
             break
 
     if no_single_line_comments:
-        match = re.match(r"#endif\s*/\*\s*" + cppvar + r"(_)?\s*\*/", endif)
+        match = re.match(_HEADER_GUARD_END_C.format(cppvar), endif)
         if match:
             if match.group(1) == "_":
                 # Low severity warning for double trailing underscore
@@ -5646,9 +5651,16 @@ def CheckStyle(filename, clean_lines, linenum, file_extension, nesting_state, er
             "Line ends in whitespace.  Consider deleting these extra spaces.",
         )
 
-    # Check if the line is a header guard.
-    is_header_guard = IsHeaderExtension(file_extension) and line.startswith(
-        (f"#ifndef {cppvar}", f"#define {cppvar}", f"#endif  // {cppvar}")
+    # Recognize the same closing comments as CheckForHeaderGuard.
+    is_header_guard = IsHeaderExtension(file_extension) and (
+        line.startswith((f"#ifndef {cppvar}", f"#define {cppvar}"))
+        or (
+            line.startswith("#endif")
+            and (
+                re.match(_HEADER_GUARD_END_CPP.format(cppvar), line)
+                or re.match(_HEADER_GUARD_END_C.format(cppvar), line)
+            )
+        )
     )
     # #include lines and header guards can be long, since there's no clean way to
     # split them.
