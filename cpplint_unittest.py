@@ -1208,7 +1208,9 @@ class TestCpplint(CpplintTestBase):
             "compat::std::string_view name;",
             "::compat::std::string_view name;",
             "compat:: std::string_view name;",
+            "compat ::std::string_view name;",
             "compat :: std :: string_view name;",
+            "compat  ::  std::string_view name;",
             "Compat<int>::std::string_view name;",
         ):
             self.TestIncludeWhatYouUse(code, "")
@@ -1216,6 +1218,9 @@ class TestCpplint(CpplintTestBase):
             "::std::string_view name;",
             ":: std :: string_view name;",
             "const ::std::string_view name;",
+            "const :: std :: string_view name;",
+            "return ::std::string_view(p);",
+            "template <typename T> ::std::string_view f(T t);",
             "Wrapper<::std::string_view> name;",
             "void f(compat::std::string_view a, std::string_view b);",
             "void f(compat::std::string_view a, ::std::string_view b);",
@@ -1239,6 +1244,18 @@ class TestCpplint(CpplintTestBase):
             "using View = absl::string_view;",
         ):
             self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
+
+    def testIncludeWhatYouUseStringViewImportScope(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "void g() { using absl::string_view; }",
+            "void g() {\n  using absl::string_view;\n  if (b) {\n  }\n  string_view name;\n}",
+            "namespace a {\nusing string_view = absl::string_view;\nvoid g(string_view name);\n}",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
+        code = "using absl::string_view;\nvoid g() { using absl::string_view; }\nstring_view name;"
+        self.TestIncludeWhatYouUse(code, "")
 
     def testIncludeWhatYouUseStringViewMixedNamespaces(self):
         warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
