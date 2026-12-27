@@ -1425,13 +1425,11 @@ class _CppLintState:
 
     def __init__(self):
         self.verbose_level = 1  # global setting.
-        self.error_count = 0  # global count of reported errors
         # filters to apply when emitting error messages
         self.filters = _DEFAULT_FILTERS[:]
         # backup of filter list. Used to restore the state after each file.
         self._filters_backup = self.filters[:]
         self.counting = "total"  # In what way are we counting errors?
-        self.errors_by_category = {}  # string to int dict storing error counts
         self.quiet = False  # Suppress non-error messages?
 
         # output format:
@@ -1444,10 +1442,7 @@ class _CppLintState:
         # "gsed" - like sed, but names the command gsed, e.g. for macOS homebrew users
         self.output_format = "emacs"
 
-        # For JUnit output, save errors and failures until the end so that they
-        # can be written into the XML
-        self._junit_errors = []
-        self._junit_failures = []
+        self.ResetErrorCounts()
 
     def SetOutputFormat(self, output_format):
         """Sets the output format for errors."""
@@ -1515,6 +1510,8 @@ class _CppLintState:
         """Sets the module's error statistic back to zero."""
         self.error_count = 0
         self.errors_by_category = {}
+        self._junit_errors = []
+        self._junit_failures = []
 
     def IncrementErrorCount(self, category):
         """Bumps the module's error statistic."""
@@ -1548,7 +1545,33 @@ class _CppLintState:
     def AddJUnitFailure(self, filename, linenum, message, category, confidence):
         self._junit_failures.append((filename, linenum, message, category, confidence))
 
-    def FormatJUnitXML(self):
+    # XML 1.0 forbids these controls, surrogate code points and two noncharacters.
+    _INVALID_XML_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+    def _JUnitTestcaseNames(self, filenames):
+        names = {}
+        for filename in filenames:
+            if self._INVALID_XML_CHARS.search(filename):
+                # Escape literal backslashes too so mixed escapes remain unambiguous.
+                names[filename] = self._INVALID_XML_CHARS.sub(
+                    lambda match: f"\\u{ord(match[0]):04x}", filename.replace("\\", "\\\\")
+                )
+            else:
+                names[filename] = filename
+
+        # A valid filename can literally spell an escaped name. Keep the literal
+        # and use a report-local suffix only in that case, reserving all base names.
+        used_names = set(names.values())
+        for filename, name in names.items():
+            if filename != name and name in names:
+                suffix = 1
+                while f"{name} ({suffix})" in used_names:
+                    suffix += 1
+                names[filename] = f"{name} ({suffix})"
+                used_names.add(names[filename])
+        return names
+
+    def FormatJUnitXML(self, filenames=()):
         num_errors = len(self._junit_errors)
         num_failures = len(self._junit_failures)
 
@@ -1567,7 +1590,7 @@ class _CppLintState:
                 testcase = xml.etree.ElementTree.SubElement(testsuite, "testcase")
                 testcase.attrib["name"] = "errors"
                 error = xml.etree.ElementTree.SubElement(testcase, "error")
-                error.text = "\n".join(self._junit_errors)
+                error.text = self._INVALID_XML_CHARS.sub("\ufffd", "\n".join(self._junit_errors))
             if num_failures > 0:
                 # Group failures by file
                 failed_file_order = []
@@ -1578,15 +1601,17 @@ class _CppLintState:
                         failed_file_order.append(failed_file)
                         failures_by_file[failed_file] = []
                     failures_by_file[failed_file].append(failure)
-                # Create a testcase for each file
+                # Reserve clean inputs too, but emit testcases only for files with findings.
+                all_files = itertools.chain(failed_file_order, filenames)
+                testcase_names = self._JUnitTestcaseNames(all_files)
                 for failed_file in failed_file_order:
                     failures = failures_by_file[failed_file]
                     testcase = xml.etree.ElementTree.SubElement(testsuite, "testcase")
-                    testcase.attrib["name"] = failed_file
+                    testcase.attrib["name"] = testcase_names[failed_file]
                     failure = xml.etree.ElementTree.SubElement(testcase, "failure")
                     template = "{0}: {1} [{2}] [{3}]"
                     texts = [template.format(f[1], f[2], f[3], f[4]) for f in failures]
-                    failure.text = "\n".join(texts)
+                    failure.text = self._INVALID_XML_CHARS.sub("\ufffd", "\n".join(texts))
 
         xml_decl = '<?xml version="1.0" encoding="UTF-8" ?>\n'
         return xml_decl + xml.etree.ElementTree.tostring(testsuite, "utf-8").decode("utf-8")
@@ -8033,7 +8058,7 @@ def main():
             _cpplint_state.PrintErrorCounts()
 
         if _cpplint_state.output_format == "junit":
-            sys.stderr.write(_cpplint_state.FormatJUnitXML())
+            sys.stderr.write(_cpplint_state.FormatJUnitXML(filenames))
 
     finally:
         sys.stderr = backup_err

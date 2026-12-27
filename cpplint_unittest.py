@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -5120,6 +5121,142 @@ func2();""",
         finally:
             cpplint._cpplint_state._junit_errors = []
             cpplint._cpplint_state._junit_failures = []
+
+    @pytest.mark.parametrize("field", ["filename", "failure", "error"])
+    def testJUnitXMLInvalidCharacters(self, field):
+        invalid = "\x00\x01\x08\x0b\x0c\x0e\x1b\x1f\ud800\udfff\ufffe\uffff"
+        valid = " &<>\"'\t\n\u0020\ud7ff\ue000\ufffd\U00010000\U0010ffff"
+        text = invalid + valid
+        expected = "\ufffd" * len(invalid) + valid
+        state = cpplint._CppLintState()
+        if field == "filename":
+            state.AddJUnitFailure(text + "\r", 5, "message", "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            escaped = r"\u0000\u0001\u0008\u000b\u000c\u000e\u001b\u001f\ud800\udfff\ufffe\uffff"
+            assert root.find("testcase").attrib["name"] == escaped + valid + "\r"
+        elif field == "failure":
+            state.AddJUnitFailure("file", 5, text, "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/failure") == f"5: {expected} [category] [3]"
+        else:
+            state._junit_errors.append(text)
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.findtext("testcase/error") == expected
+
+    def testJUnitXMLStableTestcaseNames(self):
+        # Only files with findings appear in a report. Fixing one must not rename the rest.
+        names = {}
+        for lines in ((1, 2, 3), (2, 3), (2,), (3, 2, 1)):
+            state = cpplint._CppLintState()
+            for line in lines:
+                state.AddJUnitFailure(f"bad{chr(line)}.cc", line, "message", "category", 3)
+
+            root = ET.fromstring(state.FormatJUnitXML())
+            assert root.attrib["tests"] == root.attrib["failures"] == str(len(lines))
+            for case, line in zip(root.findall("testcase"), lines, strict=True):
+                assert case.findtext("failure") == f"{line}: message [category] [3]"
+                name = case.attrib["name"]
+                assert names.setdefault(line, name) == name
+
+        assert names == {1: r"bad\u0001.cc", 2: r"bad\u0002.cc", 3: r"bad\u0003.cc"}
+
+    def testJUnitXMLCleanFilenameCollision(self):
+        invalid = "bad\x01.cc"
+        literal = r"bad\u0001.cc"
+        state = cpplint._CppLintState()
+
+        def report(inputs, failing):
+            state.ResetErrorCounts()
+            for filename in failing:
+                state.AddJUnitFailure(filename, 1, "message", "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML(inputs))
+            assert root.attrib["tests"] == root.attrib["failures"] == str(len(failing))
+            return [case.attrib["name"] for case in root]
+
+        assert report([invalid, literal], [invalid, literal]) == [literal + " (1)", literal]
+        assert report([invalid, literal], [invalid]) == [literal + " (1)"]
+        assert report([invalid, literal, literal + " (1)"], [invalid]) == [literal + " (2)"]
+        assert report([invalid], [invalid]) == [literal]
+
+    def testJUnitXMLRepeatedRuns(self, monkeypatch, capsys):
+        state = cpplint._CppLintState()
+        monkeypatch.setattr(cpplint, "_cpplint_state", state)
+
+        def lint(filename, _level):
+            if filename == "missing.cc":
+                state.PrintError("cannot read file")
+            elif filename == "bad\x01.cc":
+                state.AddJUnitFailure(filename, 1, "message", "category", 3)
+                state.IncrementErrorCount("category")
+
+        monkeypatch.setattr(cpplint, "ProcessFile", lint)
+
+        def run(*files):
+            monkeypatch.setattr(sys, "argv", ["cpplint", "--output=junit", *files])
+            with pytest.raises(SystemExit) as result:
+                cpplint.main()
+            return result.value.code, ET.fromstring(capsys.readouterr().err)
+
+        status, first = run("missing.cc", "bad\x01.cc", r"bad\u0001.cc")
+        assert status == 1
+        assert first.attrib["errors"] == first.attrib["failures"] == "1"
+        assert [case.get("name") for case in first] == ["errors", r"bad\u0001.cc (1)"]
+
+        status, second = run("clean.cc")
+        assert status == 0
+        assert second.attrib["errors"] == second.attrib["failures"] == "0"
+        assert [case.get("name") for case in second] == ["passed"]
+
+        _, third = run("bad\x01.cc")
+        assert [case.get("name") for case in third] == [r"bad\u0001.cc"]
+
+    def testJUnitXMLFilenameCollisions(self):
+        filenames = (
+            "bad\x01.cc",
+            "bad\x02.cc",
+            r"bad\u0001.cc",
+            r"bad\u0001.cc (1)",
+            "raw\udc80\udcff.cc",
+            "mixed\x01\\u0002.cc",
+            "mixed\\u0001\x02.cc",
+            "bad\ufffd.cc",
+            "bad\ufffd.cc (1)",
+            "other\x01.cc",
+            "other\x02.cc",
+            "unique\x01.cc",
+            "plain.cc",
+        )
+        filenames_by_line = dict(enumerate(filenames, 1))
+        lines = list(filenames_by_line)
+        names_by_file = []
+        for order in (lines, lines[::-1]):
+            state = cpplint._CppLintState()
+            for line in order:
+                state.AddJUnitFailure(filenames_by_line[line], line, "message", "category", 3)
+            state.AddJUnitFailure(filenames[0], 99, "another message", "category", 3)
+
+            cases = ET.fromstring(state.FormatJUnitXML()).findall("testcase")
+            assert len(cases) == len(filenames)
+            names = [case.attrib["name"] for case in cases]
+            assert len(set(names)) == len(filenames)
+            for line, case in zip(order, cases, strict=True):
+                expected = f"{line}: message [category] [3]"
+                if line == 1:
+                    expected += "\n99: another message [category] [3]"
+                assert case.findtext("failure") == expected
+            names_by_file.append(
+                {filenames_by_line[line]: name for line, name in zip(order, names, strict=True)}
+            )
+
+        assert names_by_file[0] == names_by_file[1]
+        assert names_by_file[0]["bad\ufffd.cc"] == "bad\ufffd.cc"
+        assert names_by_file[0]["bad\ufffd.cc (1)"] == "bad\ufffd.cc (1)"
+        assert names_by_file[0]["unique\x01.cc"] == r"unique\u0001.cc"
+        assert names_by_file[0]["raw\udc80\udcff.cc"] == r"raw\udc80\udcff.cc"
+        assert names_by_file[0][r"bad\u0001.cc"] == r"bad\u0001.cc"
+        assert names_by_file[0][r"bad\u0001.cc (1)"] == r"bad\u0001.cc (1)"
+        assert names_by_file[0]["bad\x01.cc"] == r"bad\u0001.cc (2)"
+        assert names_by_file[0]["plain.cc"] == "plain.cc"
 
     def testQuiet(self):
         assert cpplint._cpplint_state.quiet is False
