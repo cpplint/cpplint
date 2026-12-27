@@ -5160,6 +5160,56 @@ func2();""",
 
         assert names == {1: r"bad\u0001.cc", 2: r"bad\u0002.cc", 3: r"bad\u0003.cc"}
 
+    def testJUnitXMLCleanFilenameCollision(self):
+        invalid = "bad\x01.cc"
+        literal = r"bad\u0001.cc"
+        state = cpplint._CppLintState()
+
+        def report(inputs, failing):
+            state.ResetErrorCounts()
+            for filename in failing:
+                state.AddJUnitFailure(filename, 1, "message", "category", 3)
+            root = ET.fromstring(state.FormatJUnitXML(inputs))
+            assert root.attrib["tests"] == root.attrib["failures"] == str(len(failing))
+            return [case.attrib["name"] for case in root]
+
+        assert report([invalid, literal], [invalid, literal]) == [literal + " (1)", literal]
+        assert report([invalid, literal], [invalid]) == [literal + " (1)"]
+        assert report([invalid, literal, literal + " (1)"], [invalid]) == [literal + " (2)"]
+        assert report([invalid], [invalid]) == [literal]
+
+    def testJUnitXMLRepeatedRuns(self, monkeypatch, capsys):
+        state = cpplint._CppLintState()
+        monkeypatch.setattr(cpplint, "_cpplint_state", state)
+
+        def lint(filename, _level):
+            if filename == "missing.cc":
+                state.PrintError("cannot read file")
+            elif filename == "bad\x01.cc":
+                state.AddJUnitFailure(filename, 1, "message", "category", 3)
+                state.IncrementErrorCount("category")
+
+        monkeypatch.setattr(cpplint, "ProcessFile", lint)
+
+        def run(*files):
+            monkeypatch.setattr(sys, "argv", ["cpplint", "--output=junit", *files])
+            with pytest.raises(SystemExit) as result:
+                cpplint.main()
+            return result.value.code, ET.fromstring(capsys.readouterr().err)
+
+        status, first = run("missing.cc", "bad\x01.cc", r"bad\u0001.cc")
+        assert status == 1
+        assert first.attrib["errors"] == first.attrib["failures"] == "1"
+        assert [case.get("name") for case in first] == ["errors", r"bad\u0001.cc (1)"]
+
+        status, second = run("clean.cc")
+        assert status == 0
+        assert second.attrib["errors"] == second.attrib["failures"] == "0"
+        assert [case.get("name") for case in second] == ["passed"]
+
+        _, third = run("bad\x01.cc")
+        assert [case.get("name") for case in third] == [r"bad\u0001.cc"]
+
     def testJUnitXMLFilenameCollisions(self):
         filenames = (
             "bad\x01.cc",
