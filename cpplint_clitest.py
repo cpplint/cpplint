@@ -80,6 +80,74 @@ def test_help():
     assert err.startswith(b"\nSyntax: cpplint")
 
 
+@pytest.mark.parametrize("leader", ["// continued comment ", "#define FEATURE_VALUE "])
+def test_iwyu_ignores_include_inside_continued_line(tmp_path, leader):
+    (tmp_path / "shim.h").write_text("#include <memory>\n", encoding="utf-8")
+    (tmp_path / "repro.cc").write_text(
+        "#ifdef FEATURE\n"
+        '#include "shim.h"\n'
+        f"{leader}\\\n"
+        "#include <memory>\n"
+        "auto p = std::make_unique<int>(1);\n"
+        "#else\n"
+        "#endif\n",
+        encoding="utf-8",
+    )
+    status, _, err = run_shell_command(
+        BASE_CMD, "--filter=-,+build/include_what_you_use repro.cc", cwd=str(tmp_path)
+    )
+    assert status == 1
+    assert b"repro.cc:5:  Add #include <memory> for make_unique<>" in err
+
+
+@pytest.mark.parametrize("directive", ["#el\\\nse", "#el\\\nif OTHER"])
+def test_iwyu_recognizes_split_conditional_boundary(tmp_path, directive):
+    (tmp_path / "repro.cc").write_text(
+        "#ifdef FEATURE\n"
+        "#include <memory>\n"
+        "auto first = std::make_unique<int>(1);\n"
+        f"{directive}\n"
+        "auto second = std::make_unique<int>(2);\n"
+        "#endif\n",
+        encoding="utf-8",
+    )
+    status, _, err = run_shell_command(
+        BASE_CMD, "--filter=-,+build/include_what_you_use repro.cc", cwd=str(tmp_path)
+    )
+    assert status == 1
+    assert b"repro.cc:6:  Add #include <memory> for make_unique<>" in err
+    assert b"repro.cc:3:" not in err
+
+
+def test_iwyu_recognizes_split_include(tmp_path):
+    (tmp_path / "repro.cc").write_text(
+        "#ifdef FEATURE\n"
+        "#inc\\\nlude <memory>\n"
+        "auto p = std::make_unique<int>(1);\n"
+        "#else\n"
+        "#endif\n",
+        encoding="utf-8",
+    )
+    status, _, err = run_shell_command(
+        BASE_CMD, "--filter=-,+build/include_what_you_use repro.cc", cwd=str(tmp_path)
+    )
+    assert status == 0
+    assert b"Add #include" not in err
+
+
+def test_include_preserves_quoted_header_after_leading_comment(tmp_path):
+    (tmp_path / "repro.cc").write_text(
+        '/* leading comment */ #include "project/header.h"\n#include "project/header.h"\n',
+        encoding="utf-8",
+    )
+    status, _, err = run_shell_command(
+        BASE_CMD, "--filter=-,+build/include repro.cc", cwd=str(tmp_path)
+    )
+    assert status == 1
+    assert b"repro.cc:2:" in err
+    assert b'"project/header.h" already included at repro.cc:1' in err
+
+
 class TemporaryFolderClassSetup:
     @pytest.fixture(autouse=True, scope="class")
     @classmethod
@@ -269,6 +337,21 @@ def test_third_party_headers_config(tmp_path):
     # Expect a warning about include_subdir due to override
     assert status == 1, f"stdout\n{out.decode('utf-8')}\nstderr\n{err.decode('utf-8')}"
     assert b"build/include_subdir" in err
+
+
+def test_github_output(tmp_path):
+    cpp = tmp_path / "test.cpp"
+    cpp.write_text("// Copyright 2026 cpplint\nint main() {\n  return 0; \n}\n")
+
+    status, out, err = run_shell_command(BASE_CMD, "--output=github test.cpp", cwd=str(tmp_path))
+
+    assert status == 1
+    assert err == b""
+    assert out == (
+        b"::warning file=test.cpp,line=3,title=cpplint::"
+        b"Line ends in whitespace.  Consider deleting these extra spaces.  "
+        b"[whitespace/end_of_line] [4]\n"
+    )
 
 
 @pytest.mark.parametrize("with_bom", [False, True])

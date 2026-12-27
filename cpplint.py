@@ -64,7 +64,7 @@ _valid_extensions: set[str] = set()
 __VERSION__ = "2.0.3-dev0"
 
 _USAGE = """
-Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|junit|sed|gsed]
+Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|sed|gsed]
                    [--filter=-x,+y,...]
                    [--counting=total|toplevel|detailed] [--root=subdir]
                    [--repository=path]
@@ -104,11 +104,12 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|junit|sed|gsed]
 
   Flags:
 
-    output=emacs|eclipse|vs7|junit|sed|gsed
+    output=emacs|eclipse|vs7|github|junit|sed|gsed
       By default, the output is formatted to ease emacs parsing.  Visual Studio
       compatible output (vs7) may also be used.  Further support exists for
-      eclipse (eclipse), and JUnit (junit). XML parsers such as those used
-      in Jenkins and Bamboo may also be used.
+      eclipse (eclipse), GitHub Actions annotations (github), and JUnit (junit).
+      XML parsers such as those used in Jenkins and Bamboo may also be used.
+      The github format writes workflow-command warning annotations to stdout.
       The sed format outputs sed commands that should fix some of the errors.
       Note that this requires gnu sed. If that is installed as gsed on your
       system (common e.g. on macOS with homebrew) you can use the gsed output
@@ -373,7 +374,7 @@ _ERROR_CATEGORIES = [
 ]
 
 # keywords to use with --outputs which generate stdout for machine processing
-_MACHINE_OUTPUTS = ["junit", "sed", "gsed"]
+_MACHINE_OUTPUTS = ["github", "junit", "sed", "gsed"]
 
 # These error categories are no longer enforced by cpplint, but for backwards-
 # compatibility they may still appear in NOLINT comments.
@@ -1438,6 +1439,7 @@ class _CppLintState:
         # "eclipse" - format that eclipse can parse
         # "vs7" - format that Microsoft Visual Studio 7 can parse
         # "junit" - format that Jenkins, Bamboo, etc can parse
+        # "github" - GitHub Actions workflow-command annotations
         # "sed" - returns a gnu sed command to fix the problem
         # "gsed" - like sed, but names the command gsed, e.g. for macOS homebrew users
         self.output_format = "emacs"
@@ -1877,6 +1879,16 @@ def _ShouldPrintError(category, confidence, filename, linenum):
     return not is_filtered
 
 
+def _EscapeGithubCommandData(value):
+    """Escapes workflow-command message data for GitHub Actions."""
+    return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _EscapeGithubCommandProperty(value):
+    """Escapes a workflow-command property value for GitHub Actions."""
+    return _EscapeGithubCommandData(value).replace(":", "%3A").replace(",", "%2C")
+
+
 def Error(filename, linenum, category, confidence, message):
     """Logs the fact we've found a lint error.
 
@@ -1909,6 +1921,13 @@ def Error(filename, linenum, category, confidence, message):
             sys.stderr.write(
                 f"{filename}:{linenum}: warning: {message}  [{category}] [{confidence}]\n"
             )
+        elif _cpplint_state.output_format == "github":
+            properties = f"file={_EscapeGithubCommandProperty(filename)}"
+            if linenum > 0:
+                properties += f",line={linenum}"
+            properties += ",title=cpplint"
+            data = _EscapeGithubCommandData(f"{message}  [{category}] [{confidence}]")
+            sys.stdout.write(f"::warning {properties}::{data}\n")
         elif _cpplint_state.output_format == "junit":
             _cpplint_state.AddJUnitFailure(filename, linenum, message, category, confidence)
         elif _cpplint_state.output_format in ["sed", "gsed"]:
@@ -2155,6 +2174,25 @@ class CleansedLines:
             self.lines.append(CleanseComments(line))
             elided = self._CollapseStrings(line)
             self.elided.append(CleanseComments(elided))
+        self._spliced_lines = {}
+        parts = []
+        for linenum, line in enumerate(self.lines_without_raw_strings):
+            # Splicing precedes comment removal. Keep the directive on its
+            # first physical line and hide its continuations from directive
+            # matching, without moving any diagnostic line numbers.
+            if parts:
+                self._spliced_lines[linenum] = ""
+            if line.endswith("\\"):
+                parts.append(line[:-1])
+            elif parts:
+                start = linenum - len(parts)
+                logical = "".join(parts) + line
+                self._spliced_lines[start] = CleanseComments(logical)
+                parts.clear()
+
+    def PreprocessorLine(self, linenum):
+        """Returns the line to use when matching a preprocessor directive."""
+        return self._spliced_lines.get(linenum, self.lines[linenum])
 
     def NumLines(self):
         """Returns the number of lines represented."""
@@ -5841,7 +5879,7 @@ def CheckIncludeLine(filename, clean_lines, linenum, include_state, error):
       error: The function to call with any errors found.
     """
     fileinfo = FileInfo(filename)
-    line = clean_lines.lines[linenum]
+    line = clean_lines.PreprocessorLine(linenum)
 
     # "include" should use the new style "foo/bar.h" instead of just "bar.h"
     # Only do this check if the included header follows google naming
@@ -6066,17 +6104,18 @@ def CheckLanguage(
     # If the line is empty or consists of entirely a comment, no need to
     # check it.
     line = clean_lines.elided[linenum]
-    if not line:
+    directive = clean_lines.PreprocessorLine(linenum)
+    if not line and not directive:
         return
 
-    match = _RE_PATTERN_INCLUDE.search(line)
+    match = _RE_PATTERN_INCLUDE.match(directive)
     if match:
         CheckIncludeLine(filename, clean_lines, linenum, include_state, error)
         return
 
     # Reset include state across preprocessor directives.  This is meant
     # to silence warnings for conditional includes.
-    match = _RE_PATTERN_CONDITIONAL.match(line)
+    match = _RE_PATTERN_CONDITIONAL.match(directive)
     if match:
         include_state.ResetSection(match.group(1))
 
@@ -7155,10 +7194,11 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
 
     for linenum in range(clean_lines.NumLines()):
         line = clean_lines.elided[linenum]
-        if line.lstrip().startswith("#"):
-            if _RE_PATTERN_CONDITIONAL.match(line):
+        directive = clean_lines.PreprocessorLine(linenum)
+        if directive.lstrip().startswith("#"):
+            if _RE_PATTERN_CONDITIONAL.match(directive):
                 local_headers.clear()
-            elif include := _RE_PATTERN_INCLUDE.match(line):
+            elif include := _RE_PATTERN_INCLUDE.match(directive):
                 local_headers.add(include.group(2))
         if not line or line[0] == "#":
             continue
@@ -7849,9 +7889,18 @@ def ParseArguments(args):
         if opt == "--version":
             PrintVersion()
         elif opt == "--output":
-            if val not in ("emacs", "vs7", "eclipse", "junit", "sed", "gsed"):
+            if val not in (
+                "emacs",
+                "vs7",
+                "eclipse",
+                "github",
+                "junit",
+                "sed",
+                "gsed",
+            ):
                 PrintUsage(
-                    "The only allowed output formats are emacs, vs7, eclipse sed, gsed and junit."
+                    "The only allowed output formats are emacs, vs7, eclipse, github, "
+                    "sed, gsed and junit."
                 )
             output_format = val
         elif opt == "--quiet":
