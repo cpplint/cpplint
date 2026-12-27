@@ -7702,6 +7702,21 @@ def ProcessConfigOverrides(filename):
     return True
 
 
+def _ReadStdin():
+    """Honor a UTF-8 BOM before the pipe's locale decoder sees it."""
+    stream = sys.stdin
+    if not hasattr(stream, "buffer") or stream.isatty():
+        return stream.read().removeprefix("\ufeff")
+
+    data = stream.buffer.read()
+    if data.startswith(codecs.BOM_UTF8):
+        text = data.decode("utf-8-sig", errors="replace")
+    else:
+        text = data.decode(stream.encoding, errors=stream.errors)
+    # Match the universal newlines of the text stream.
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def ProcessFile(filename, vlevel, extra_check_functions=None):
     """Does google-lint on a single file.
 
@@ -7728,8 +7743,7 @@ def ProcessFile(filename, vlevel, extra_check_functions=None):
         # TODO(aaronliu0130): Add a clitest for this
         # Support the UNIX convention of using "-" for stdin.
         if filename == "-":
-            # Match the utf-8-sig decoding used for files below.
-            lines = sys.stdin.read().removeprefix("\ufeff").split("\n")
+            lines = _ReadStdin().split("\n")
         else:
             with open(
                 filename, encoding="utf-8-sig", errors="replace", newline=None
