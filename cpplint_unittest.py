@@ -4963,6 +4963,40 @@ struct Result
         )
         self.TestMultiLineLint(
             """
+#include <cstdlib>
+using std::abort;
+
+struct Result { explicit Result(int); };
+
+struct Result
+    GET(int n) {
+  Result(n + 1);
+  abort();
+};""",
+            "",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+class MyClass
+    MY_MACRO(1) {
+  int x;
+  MyClass(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
+#define MY_MACRO(...)
+struct my_struct
+    MY_MACRO(1) {
+  int x;
+  my_struct(int);
+};""",
+            "Single-parameter constructors should be marked explicit.  [runtime/explicit] [4]",
+        )
+        self.TestMultiLineLint(
+            """
 struct Result { explicit Result(int); };
 
 struct Result
@@ -8139,6 +8173,54 @@ class TestNestingState:
             ]
         )
         assert cpplint._ClosesLikeFunctionBody(qualified_call_func, 1)
+
+        unqualified_call_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  abort();",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(unqualified_call_func, 1, "Result")
+        assert cpplint._ClosesLikeFunctionBody(unqualified_call_func, 1)
+
+        pascal_call_func = cpplint.CleansedLines(
+            [
+                "struct Result",
+                "    GET(int n) {",
+                "  Result(n + 1);",
+                "  AbortNow();",
+                "};",
+            ]
+        )
+        assert cpplint._ClosesLikeFunctionBody(pascal_call_func, 1, "Result")
+
+        ctor_control_class = cpplint.CleansedLines(
+            [
+                "class MyClass",
+                "    MY_MACRO(1) {",
+                "  int x;",
+                "  static_assert(sizeof(int) > 0);",
+                "  MyClass(int);",
+                "  MY_MACRO(2);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(ctor_control_class, 1, "MyClass")
+
+        access_spec_control_class = cpplint.CleansedLines(
+            [
+                "class MyClass",
+                "    MY_MACRO(1) {",
+                " public:",
+                "  DeclareHelper(1);",
+                "  MyClass(int);",
+                "};",
+            ]
+        )
+        assert not cpplint._ClosesLikeFunctionBody(access_spec_control_class, 1, "MyClass")
 
         global_call_func = cpplint.CleansedLines(
             [

@@ -3054,6 +3054,9 @@ _RE_FUNC_BODY_STMT = re.compile(
     r"|(?:::(?:\w+::)*|\w+(?:::\w+)*::)\w+\s*\(\)\s*;"
     r"|(?:::)?\w+(?:::\w+)*\s*(?:\.|->))"
 )
+_RE_CLASS_ACCESS_SPEC = re.compile(r"(?<!::)\b(?:public|private|protected)\s*:(?!:)")
+_RE_UNQUAL_CALL_STMT = re.compile(r"(?:^|;)\s*([A-Za-z_]\w*)\s*\(\)(?=\s*;)")
+_CLASS_BODY_CALL_KEYWORDS = frozenset({"static_assert"})
 
 
 def _AdvanceBodyScanPreprocessor(line: str, skip_depth: int) -> int:
@@ -3129,7 +3132,28 @@ def _FindFirstBodyBrace(clean_lines: CleansedLines, linenum: int) -> tuple[int, 
     return None
 
 
-def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
+def _HasFunctionOnlyBodyStmt(top_level_body: str, class_name: str | None) -> bool:
+    """Return True if a depth-1 block body contains a function-only statement."""
+    if _RE_CLASS_ACCESS_SPEC.search(top_level_body):
+        return False
+    if _RE_FUNC_BODY_STMT.search(top_level_body):
+        return True
+    unqual_class = class_name.rsplit("::", 1)[-1] if class_name else None
+    for match in _RE_UNQUAL_CALL_STMT.finditer(top_level_body):
+        callee = match.group(1)
+        if (
+            callee in _CLASS_BODY_CALL_KEYWORDS
+            or callee.isupper()
+            or (callee == unqual_class if unqual_class is not None else not callee.islower())
+        ):
+            continue
+        return True
+    return False
+
+
+def _ClosesLikeFunctionBody(
+    clean_lines: CleansedLines, linenum: int, class_name: str | None = None
+) -> bool:
     """Return True if the first '{' body starting at linenum looks like a function."""
     if (brace_loc := _FindFirstBodyBrace(clean_lines, linenum)) is None:
         return False
@@ -3162,9 +3186,9 @@ def _ClosesLikeFunctionBody(clean_lines: CleansedLines, linenum: int) -> bool:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    return _IsFunctionBodyClosingTail(clean_lines, i, idx + 1) or bool(
-                        _RE_FUNC_BODY_STMT.search("".join(top_level_chars))
-                    )
+                    return _IsFunctionBodyClosingTail(
+                        clean_lines, i, idx + 1
+                    ) or _HasFunctionOnlyBodyStmt("".join(top_level_chars), class_name)
                 if depth == 1 and paren_depth == 0:
                     top_level_chars.append("}")
             elif depth == 1:
@@ -3243,7 +3267,7 @@ class _ClassInfo(_BlockInfo):
                         and bool(_RE_CLASS_HEADER_PAREN.search(header_line[:idx]))
                         and not (
                             clean_lines is not None
-                            and _ClosesLikeFunctionBody(clean_lines, linenum)
+                            and _ClosesLikeFunctionBody(clean_lines, linenum, self.name)
                         )
                     )
                 depth += 1
