@@ -6,6 +6,7 @@ TBA
 ===
 
 * Replace invalid XML 1.0 characters in JUnit output with U+FFFD.
+* Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
 * Use path-aware prefix checks instead of deprecated os.path.commonprefix(). (#445)

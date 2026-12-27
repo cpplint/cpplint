@@ -271,6 +271,21 @@ def test_third_party_headers_config(tmp_path):
     assert b"build/include_subdir" in err
 
 
+def test_github_output(tmp_path):
+    cpp = tmp_path / "test.cpp"
+    cpp.write_text("// Copyright 2026 cpplint\nint main() {\n  return 0; \n}\n")
+
+    status, out, err = run_shell_command(BASE_CMD, "--output=github test.cpp", cwd=str(tmp_path))
+
+    assert status == 1
+    assert err == b""
+    assert out == (
+        b"::warning file=test.cpp,line=3,title=cpplint::"
+        b"Line ends in whitespace.  Consider deleting these extra spaces.  "
+        b"[whitespace/end_of_line] [4]\n"
+    )
+
+
 @pytest.mark.parametrize("with_bom", [False, True])
 def test_utf8_bom_before_first_include(tmp_path, with_bom):
     """A BOM must not hide the first include from the own-header check."""
