@@ -1990,9 +1990,10 @@ def IsCppString(line):
 
 
 # Skip ordinary literals, digit separators and line comments. Only raw
-# strings and block comments can continue on the next line.
+# strings, block comments and backslash-spliced tokens can span lines.
 _RE_RAW_STRING_TOKEN = re.compile(
     r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
+    r'|(?P<splice>//.*|"(?:\\.|[^"\\])*\\?)(?<=\\)$'
     r"|//.*|(?P<comment>/\*)"
     r"|\b[0-9][\w.]*(?:'\w+)+"
     r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
@@ -2021,6 +2022,7 @@ def CleanseRawStrings(raw_lines):
 
     delimiter = None
     in_block_comment = False
+    continuation = ""
     lines_without_raw_strings = []
     for line in raw_lines:
         if delimiter:
@@ -2038,8 +2040,15 @@ def CleanseRawStrings(raw_lines):
                 line = '""'
 
         # Keep comments intact, but skip their contents when looking for raw strings.
+        # Carry the opening token across a spliced newline for scanning only.
+        # Keep physical lines unchanged so diagnostics retain their line numbers.
+        carried = continuation
+        continuation = ""
+        line = carried + line
         start = 0
-        while delimiter is None and (in_block_comment or 'R"' in line or "/*" in line):
+        while delimiter is None and (
+            in_block_comment or 'R"' in line or "/*" in line or line.endswith("\\")
+        ):
             if in_block_comment:
                 end = line.find("*/", start)
                 if end < 0:
@@ -2051,6 +2060,14 @@ def CleanseRawStrings(raw_lines):
                 None,
             )
             if not matched:
+                break
+            if matched.lastgroup == "splice":
+                token = matched["splice"]
+                continuation = "//" if token.startswith("//") else '"'
+                # The final backslash splices the line. An odd number left
+                # before the newline escapes the next character.
+                if continuation == '"' and (len(token) - len(token.rstrip("\\"))) % 2 == 0:
+                    continuation += "\\"
                 break
             if matched.lastgroup == "comment":
                 in_block_comment = True
@@ -2067,7 +2084,7 @@ def CleanseRawStrings(raw_lines):
             else:
                 line = prefix
 
-        lines_without_raw_strings.append(line)
+        lines_without_raw_strings.append(line[len(carried) :])
 
     # TODO(google): if delimiter is not None here, we might want to
     # emit a warning for unterminated string.

@@ -555,6 +555,29 @@ class TestCpplint(CpplintTestBase):
                 '"");',
             ]
 
+    def testRawStringAfterSplicedLine(self):
+        for first, second in (
+            ('const char* s = "continued \\', 'literal /* text";'),
+            ("// continued \\", "comment /* text"),
+            ('const char* s = "escaped \\\\', '" /* text";'),
+        ):
+            lines = [
+                first,
+                second,
+                'const char* raw = R"tag(',
+                "long hidden;",
+                ')tag";',
+                "long visible;",
+            ]
+            assert cpplint.CleanseRawStrings(lines) == [
+                first,
+                second,
+                'const char* raw = ""',
+                '""',
+                '"";',
+                "long visible;",
+            ]
+
     def testRawStringOpenerInContinuedComment(self):
         lines = [
             "// NOLINTBEGIN(runtime/int)",
