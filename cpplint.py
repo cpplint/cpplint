@@ -4774,8 +4774,9 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
                 leading_text,
             )
             and not re.search(
-                r"[\)\]]\s*(?:(?:mutable|constexpr|consteval|const|volatile|"
-                r"noexcept(?:\s*\([^)]*\))?)\s+)*->[^;{(=\[]+$",
+                r"(?<!\w)\[[^\]]*\](?:\s*<[^>]*>)?\s*(?:\([^)]*\)\s*)?"
+                r"(?:(?:mutable|constexpr|consteval|const|volatile|"
+                r"noexcept(?:\s*\([^)]*\))?)\s+)*->[\w:<>,\s*&]+$",
                 leading_text,
             )
             and not re.search(r"\b(?:namespace|class|struct|union|enum)\b[^{};()]*$", leading_text)

@@ -3245,6 +3245,7 @@ class TestCpplint(CpplintTestBase):
         )
         self.TestLint("auto m = Box<int>::Value{} + 1;", "")
         self.TestLint("auto x = get_ptr()->foo(Box<int>::Value{} + 1);", "")
+        self.TestLint('auto x = get_ptr()->prefix + std::string{"hello"} + suffix;', "")
         self.TestMultiLineLint(
             "if (cond){\n  foo();\n}\n(void)x;\n",
             "Missing space before {  [whitespace/braces] [5]",
