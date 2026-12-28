@@ -81,12 +81,13 @@ def test_help():
 
 
 @pytest.mark.parametrize("leader", ["// continued comment ", "#define FEATURE_VALUE "])
-def test_iwyu_ignores_include_inside_continued_line(tmp_path, leader):
+@pytest.mark.parametrize("suffix", ["", " ", "\t"])
+def test_iwyu_ignores_include_inside_continued_line(tmp_path, leader, suffix):
     (tmp_path / "shim.h").write_text("#include <memory>\n", encoding="utf-8")
     (tmp_path / "repro.cc").write_text(
         "#ifdef FEATURE\n"
         '#include "shim.h"\n'
-        f"{leader}\\\n"
+        f"{leader}\\{suffix}\n"
         "#include <memory>\n"
         "auto p = std::make_unique<int>(1);\n"
         "#else\n"
@@ -100,13 +101,14 @@ def test_iwyu_ignores_include_inside_continued_line(tmp_path, leader):
     assert b"repro.cc:5:  Add #include <memory> for make_unique<>" in err
 
 
-@pytest.mark.parametrize("directive", ["#el\\\nse", "#el\\\nif OTHER"])
-def test_iwyu_recognizes_split_conditional_boundary(tmp_path, directive):
+@pytest.mark.parametrize("suffix", ["", " ", "\t"])
+@pytest.mark.parametrize("directive_end", ["se", "if OTHER"])
+def test_iwyu_recognizes_split_conditional_boundary(tmp_path, suffix, directive_end):
     (tmp_path / "repro.cc").write_text(
         "#ifdef FEATURE\n"
         "#include <memory>\n"
         "auto first = std::make_unique<int>(1);\n"
-        f"{directive}\n"
+        f"#el\\{suffix}\n{directive_end}\n"
         "auto second = std::make_unique<int>(2);\n"
         "#endif\n",
         encoding="utf-8",
@@ -119,10 +121,11 @@ def test_iwyu_recognizes_split_conditional_boundary(tmp_path, directive):
     assert b"repro.cc:3:" not in err
 
 
-def test_iwyu_recognizes_split_include(tmp_path):
+@pytest.mark.parametrize("suffix", ["", " ", "\t"])
+def test_iwyu_recognizes_split_include(tmp_path, suffix):
     (tmp_path / "repro.cc").write_text(
         "#ifdef FEATURE\n"
-        "#inc\\\nlude <memory>\n"
+        f"#inc\\{suffix}\nlude <memory>\n"
         "auto p = std::make_unique<int>(1);\n"
         "#else\n"
         "#endif\n",

@@ -2182,8 +2182,10 @@ class CleansedLines:
             # matching, without moving any diagnostic line numbers.
             if parts:
                 self._spliced_lines[linenum] = ""
-            if line.endswith("\\"):
-                parts.append(line[:-1])
+            # C++23 allows non-newline whitespace after the backslash.
+            splice = line.removesuffix("\r").rstrip(" \t\v\f")
+            if splice.endswith("\\"):
+                parts.append(splice[:-1])
             elif parts:
                 start = linenum - len(parts)
                 logical = "".join(parts) + line

@@ -6168,6 +6168,20 @@ class TestCxx(CpplintTestBase):
 
 
 class TestCleansedLines:
+    @pytest.mark.parametrize("suffix", [" ", "\t", "\v", "\f", " \t\v\f", " \r"])
+    def test_preprocessor_line_splices_horizontal_whitespace(self, suffix):
+        first = "#define EXAMPLE x " + "\\" + suffix
+        clean_lines = cpplint.CleansedLines([first, "+ y", "#endif"])
+        assert clean_lines.PreprocessorLine(0) == "#define EXAMPLE x + y"
+        assert clean_lines.PreprocessorLine(1) == ""
+        assert clean_lines.PreprocessorLine(2) == "#endif"
+        assert clean_lines.raw_lines[0] == first
+
+    @pytest.mark.parametrize("suffix", [" x", "\u00a0"])
+    def test_preprocessor_line_does_not_splice_non_whitespace(self, suffix):
+        clean_lines = cpplint.CleansedLines(["#define EXAMPLE \\" + suffix, "#endif"])
+        assert clean_lines.PreprocessorLine(1) == "#endif"
+
     def testInit(self):
         lines = [
             "Line 1",
