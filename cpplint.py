@@ -4770,9 +4770,10 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
             and bool(re.search(r"\w$", leading_text))
             and not re.search(
                 r"\b(?:if|else|for|while|do|switch|try|catch|requires|const|volatile|"
-                r"noexcept|override|final)\s*$",
+                r"mutable|constexpr|consteval|noexcept|override|final)\s*$",
                 leading_text,
             )
+            and not re.search(r"->\s*(?:(?:const|volatile)\s+)*[\w:]+$", leading_text)
             and not re.search(r"\b(?:namespace|class|struct|union|enum)\b[^{};()]*$", leading_text)
         )
         # We also suppress warnings for `uint64_t{expression}` etc., as the style

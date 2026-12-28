@@ -3227,6 +3227,18 @@ class TestCpplint(CpplintTestBase):
             "auto x = [&]{ return 1; }();",
             "Missing space before {  [whitespace/braces] [5]",
         )
+        self.TestLint(
+            "auto x = []() mutable{ return 1; }();",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
+        self.TestLint(
+            "auto x = []() constexpr{ return 1; }();",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
+        self.TestLint(
+            "auto x = []() -> Result{ return value; }();",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
         self.TestMultiLineLint(
             "if (cond){\n  foo();\n}\n(void)x;\n",
             "Missing space before {  [whitespace/braces] [5]",
