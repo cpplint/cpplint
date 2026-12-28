@@ -1189,6 +1189,27 @@ class TestCpplint(CpplintTestBase):
                 == "Add #include <vector> for vector<>  [build/include_what_you_use] [4]"
             )
 
+    @pytest.mark.parametrize("directive", ["#else", "#elif OTHER"])
+    def testIncludeWhatYouUseConditional(self, directive):
+        use = "auto p = std::make_unique<int>();"
+        first = f"#ifdef FEATURE\n#include <memory>\n{use}\n{directive}\n"
+        self.TestIncludeWhatYouUse(first + "int p;\n#endif", "")
+        self.TestIncludeWhatYouUse(
+            first + use + "\n#endif",
+            "Add #include <memory> for make_unique<>  [build/include_what_you_use] [4]",
+        )
+
+    @pytest.mark.parametrize("directive", ["#else", "#elif OTHER"])
+    @pytest.mark.parametrize("header", ["stdio.h", "cstdio"])
+    def testIncludeWhatYouUseConditionalCHeader(self, directive, header):
+        use = 'void f() { printf("hello world"); }'
+        first = f"#ifdef FEATURE\n#include <{header}>\n{use}\n{directive}\n"
+        self.TestIncludeWhatYouUse(first + "void f() {}\n#endif", "")
+        self.TestIncludeWhatYouUse(
+            first + "FILE* stream;\n#endif",
+            "Add #include <cstdio> for FILE  [build/include_what_you_use] [4]",
+        )
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>
@@ -1480,6 +1501,9 @@ class TestCpplint(CpplintTestBase):
         assert cpplint.CleanseComments("f(a, /* name */b);") == "f(a, b);"
         assert cpplint.CleanseComments("f(a, /**/b, /**/c);") == "f(a, b, c);"
         assert cpplint.CleanseComments("f(a, /**/b/**/, c);") == "f(a, b, c);"
+        assert cpplint.CleanseComments("a  /*first*/  /*second*/ b") == "a b"
+        assert cpplint.CleanseComments("a\t\t+ b /* trailing */  ") == "a\t\t+ b"
+        assert cpplint.CleanseComments(' /*note*/ #include "x.h"') == ' #include "x.h"'
 
     def testRawStrings(self):
         self.TestMultiLineLint(
@@ -6147,6 +6171,20 @@ class TestCxx(CpplintTestBase):
 
 
 class TestCleansedLines:
+    @pytest.mark.parametrize("suffix", [" ", "\t", "\v", "\f", " \t\v\f", " \r"])
+    def test_preprocessor_line_splices_horizontal_whitespace(self, suffix):
+        first = "#define EXAMPLE x " + "\\" + suffix
+        clean_lines = cpplint.CleansedLines([first, "+ y", "#endif"])
+        assert clean_lines.PreprocessorLine(0) == "#define EXAMPLE x + y"
+        assert clean_lines.PreprocessorLine(1) == ""
+        assert clean_lines.PreprocessorLine(2) == "#endif"
+        assert clean_lines.raw_lines[0] == first
+
+    @pytest.mark.parametrize("suffix", [" x", "\u00a0"])
+    def test_preprocessor_line_does_not_splice_non_whitespace(self, suffix):
+        clean_lines = cpplint.CleansedLines(["#define EXAMPLE \\" + suffix, "#endif"])
+        assert clean_lines.PreprocessorLine(1) == "#endif"
+
     def testInit(self):
         lines = [
             "Line 1",

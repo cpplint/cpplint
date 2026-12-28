@@ -5,6 +5,7 @@ Changelog
 TBA
 ===
 
+* Avoid IWYU warnings for headers included and used in the same branch before #else or #elif, including C++23 line continuations with trailing whitespace. (#297)
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
