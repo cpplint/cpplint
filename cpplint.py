@@ -4765,6 +4765,15 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
         # `MyArray{1, 2}[0]`), while preserving warnings for block/lambda headers
         # like `if (cond){ ... }`, `requires(T t){ ... } && ...`, `[&]{ ... }()`,
         # or `[](){ ... }()`.
+        lambda_arrow = re.search(
+            r"(?<![\w\)\]])\[[^\]]*\](?:\s*<[^>]*>)?\s*(?:\([^)]*\)\s*)?"
+            r"(?:(?:mutable|constexpr|consteval|const|volatile|"
+            r"noexcept(?:\s*\([^)]*\))?)\s+)*->([^;{}]+)$",
+            leading_text,
+        )
+        is_lambda_trailing_return = bool(
+            lambda_arrow and lambda_arrow.group(1).count("(") == lambda_arrow.group(1).count(")")
+        )
         is_brace_init_expr = (
             bool(re.match(r"^[\s}]*[(\[?+\-*/%&|^=!]", same_line_trailing))
             and bool(re.search(r"\w$", leading_text))
@@ -4773,12 +4782,7 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
                 r"mutable|constexpr|consteval|noexcept|override|final)\s*$",
                 leading_text,
             )
-            and not re.search(
-                r"(?<!\w)\[[^\]]*\](?:\s*<[^>]*>)?\s*(?:\([^)]*\)\s*)?"
-                r"(?:(?:mutable|constexpr|consteval|const|volatile|"
-                r"noexcept(?:\s*\([^)]*\))?)\s+)*->[\w:<>,\s*&]+$",
-                leading_text,
-            )
+            and not is_lambda_trailing_return
             and not re.search(r"\b(?:namespace|class|struct|union|enum)\b[^{};()]*$", leading_text)
         )
         # We also suppress warnings for `uint64_t{expression}` etc., as the style
