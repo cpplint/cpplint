@@ -4783,7 +4783,10 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
                 leading_text,
             )
             and not is_lambda_trailing_return
-            and not re.search(r"\b(?:namespace|class|struct|union|enum)\b[^{};()]*$", leading_text)
+            and not re.search(
+                r"\b(?:namespace|class|struct|union|enum)\b(?:[^{};()]|\balignas\s*\([^)]*\))*$",
+                leading_text,
+            )
         )
         # We also suppress warnings for `uint64_t{expression}` etc., as the style
         # guide recommends brace initialization for integral types to avoid

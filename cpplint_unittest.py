@@ -3247,6 +3247,10 @@ class TestCpplint(CpplintTestBase):
             "auto n = []() -> decltype(box)::Value{ return 1; }();",
             "Missing space before {  [whitespace/braces] [5]",
         )
+        self.TestLint(
+            "struct alignas(16) X{} *p;",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
         self.TestLint("auto m = Box<int>::Value{} + 1;", "")
         self.TestLint("auto m = decltype(box)::Value{} + 1;", "")
         self.TestLint("auto x = get_ptr()->foo(Box<int>::Value{} + 1);", "")
