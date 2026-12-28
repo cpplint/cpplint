@@ -3213,6 +3213,28 @@ class TestCpplint(CpplintTestBase):
         self.TestLint("map_of_pairs[{1, 2}] = 3;", "")
         self.TestLint("ItemView{has_offer() ? new Offer{offer()} : nullptr", "")
         self.TestLint("template <class T, EnableIf<::std::is_const<T>{}> = 0>", "")
+        self.TestLint("static thread_local std::mt19937 generator(std::random_device{}());", "")
+        self.TestLint('result = std::string{"hello"} + ex.what();', "")
+        self.TestLint("auto x = MyArray{1, 2}[0];", "")
+        self.TestLint("auto x = MyPtr{p}->foo();", "")
+        self.TestLint('bool eq = std::string{"a"} == other;', "")
+        self.TestLint("int y = Flag{} ? 1 : 2;", "")
+        self.TestLint(
+            "auto x = [](){ return 1; }();",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
+        self.TestLint(
+            "auto x = [&]{ return 1; }();",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
+        self.TestMultiLineLint(
+            "if (cond){\n  foo();\n}\n(void)x;\n",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
+        self.TestMultiLineLint(
+            "if (cond){\n  foo();\n}\n++i;\n",
+            "Missing space before {  [whitespace/braces] [5]",
+        )
 
         self.TestMultiLineLint("std::unique_ptr<Foo> foo{\n  new Foo{}\n};\n", "")
         self.TestMultiLineLint(

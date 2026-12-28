@@ -4755,16 +4755,33 @@ def CheckBracesSpacing(filename, clean_lines, linenum, nesting_state, error):
         # spurious semicolon with a separate check.
         leading_text = match.group(1)
         (endline, endlinenum, endpos) = CloseExpression(clean_lines, linenum, len(match.group(1)))
-        trailing_text = ""
-        if endpos > -1:
-            trailing_text = endline[endpos:]
+        same_line_trailing = endline[endpos:] if endpos > -1 else ""
+        trailing_text = same_line_trailing
         for offset in range(endlinenum + 1, min(endlinenum + 3, clean_lines.NumLines() - 1)):
             trailing_text += clean_lines.elided[offset]
+        # Also recognize brace initialization followed on the same line by a
+        # call, subscript, member-pointer, ternary, or binary operator (e.g.,
+        # `std::random_device{}()`, `std::string{"hello"} + ex.what()`,
+        # `MyArray{1, 2}[0]`), while preserving warnings for block/lambda headers
+        # like `if (cond){ ... }`, `requires(T t){ ... } && ...`, `[&]{ ... }()`,
+        # or `[](){ ... }()`.
+        is_brace_init_expr = (
+            bool(re.match(r"^[\s}]*[(\[?+\-*/%&|^=!]", same_line_trailing))
+            and bool(re.search(r"\w$", leading_text))
+            and not re.search(
+                r"\b(?:if|else|for|while|do|switch|try|catch|requires|const|volatile|"
+                r"noexcept|override|final)\s*$",
+                leading_text,
+            )
+            and not re.search(r"\b(?:namespace|class|struct|union|enum)\b[^{};()]*$", leading_text)
+        )
         # We also suppress warnings for `uint64_t{expression}` etc., as the style
         # guide recommends brace initialization for integral types to avoid
         # overflow/truncation.
-        if not re.match(r"^[\s}]*[{.;,)<>\]:]", trailing_text) and not _IsType(
-            clean_lines, nesting_state, leading_text
+        if (
+            not re.match(r"^[\s}]*[{.;,)<>\]:]", trailing_text)
+            and not is_brace_init_expr
+            and not _IsType(clean_lines, nesting_state, leading_text)
         ):
             error(filename, linenum, "whitespace/braces", 5, "Missing space before {")
 
