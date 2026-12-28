@@ -1958,13 +1958,14 @@ _RE_PATTERN_C_COMMENTS = r"/\*(?:[^*]|\*(?!/))*\*/"
 # end of the line. Otherwise, we try to remove spaces from the right side,
 # if this doesn't work we try on left side but only if there's a non-character
 # on the right.
+# Start whitespace-leading alternatives only once per whitespace run.
 _RE_PATTERN_CLEANSE_LINE_C_COMMENTS = re.compile(
-    r"(\s*"
+    r"((?<!\s)\s*"
     + _RE_PATTERN_C_COMMENTS
     + r"\s*$|"
     + _RE_PATTERN_C_COMMENTS
     + r"\s+|"
-    + r"\s+"
+    + r"(?<!\s)\s+"
     + _RE_PATTERN_C_COMMENTS
     + r"(?=\W)|"
     + _RE_PATTERN_C_COMMENTS

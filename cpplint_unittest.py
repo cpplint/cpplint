@@ -1501,6 +1501,9 @@ class TestCpplint(CpplintTestBase):
         assert cpplint.CleanseComments("f(a, /* name */b);") == "f(a, b);"
         assert cpplint.CleanseComments("f(a, /**/b, /**/c);") == "f(a, b, c);"
         assert cpplint.CleanseComments("f(a, /**/b/**/, c);") == "f(a, b, c);"
+        assert cpplint.CleanseComments("a  /*first*/  /*second*/ b") == "a b"
+        assert cpplint.CleanseComments("a\t\t+ b /* trailing */  ") == "a\t\t+ b"
+        assert cpplint.CleanseComments(' /*note*/ #include "x.h"') == ' #include "x.h"'
 
     def testRawStrings(self):
         self.TestMultiLineLint(
