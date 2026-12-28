@@ -78,6 +78,20 @@ def test_help():
     assert status == 0
     assert out == b""
     assert err.startswith(b"\nSyntax: cpplint")
+    config_help = err.partition(b"Currently the following options are supported:")[2]
+    options = config_help.strip().partition(b"\n\n")[0].splitlines()
+    keys = {line.strip().partition(b"=")[0] for line in options}
+    assert {b"extensions", b"includeorder"} <= keys
+
+
+@pytest.mark.parametrize("flag", ["--includeorder=typo", ""])
+def test_invalid_includeorder(tmp_path, flag):
+    config = "set noparent\n" + ("" if flag else "includeorder=typo\n")
+    (tmp_path / "CPPLINT.cfg").write_text(config, encoding="utf-8")
+    (tmp_path / "sample.cc").touch()
+    status, _, err = run_shell_command(BASE_CMD, f"{flag} sample.cc", cwd=str(tmp_path))
+    assert status == 1
+    assert b"Invalid includeorder value 'typo'" in err
 
 
 class TemporaryFolderClassSetup:

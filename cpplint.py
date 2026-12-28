@@ -123,6 +123,8 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
 
     quiet
       Don't print anything if no errors are found.
+      Pass --quiet on the command line, including in pre-commit hook args.
+      It is not a CPPLINT.cfg option.
 
     filter=-x,+y,...
       Specify a comma-separated list of category-filters to apply: only
@@ -240,14 +242,15 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
     headers=x,y,...
       The header extensions that cpplint will treat as .h in checks. Values are
       automatically added to --extensions list.
-     (by default, only files with extensions %s will be assumed to be headers)
-    third_party_headers=pattern
-      Regex for identifying third-party headers to exclude from include checks.
+      (by default, only files with extensions %s will be assumed to be headers)
 
       Examples:
         --headers=%s
         --headers=hpp,hxx
         --headers=hpp
+
+    third_party_headers=pattern
+      Regex for identifying third-party headers to exclude from include checks.
 
     cpplint.py supports per-directory configurations specified in CPPLINT.cfg
     files. CPPLINT.cfg file can contain a number of key=value pairs.
@@ -258,8 +261,10 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
       exclude_files=regex
       linelength=80
       root=subdir
+      extensions=extension,extension,...
       headers=x,y,...
       third_party_headers=pattern
+      includeorder=default|standardcfirst
 
     "set noparent" option prevents cpplint from traversing directory tree
     upwards looking for more .cfg files in parent directories. This option
@@ -1074,7 +1079,7 @@ def ProcessIncludeOrderOption(val):
         global _include_order
         _include_order = val
     else:
-        PrintUsage("Invalid includeorder value %s. Expected default|standardcfirst")
+        PrintUsage(f"Invalid includeorder value {val!r}. Expected default|standardcfirst")
 
 
 def ProcessThirdPartyHeadersOption(val):
