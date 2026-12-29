@@ -1083,9 +1083,10 @@ def ProcessConfigOption(val):
     if not val or val in (".", ".."):
         PrintUsage("Config file name must not be empty.")
     if os.path.basename(val) != val:
-        if not os.path.isfile(val):
+        resolved = os.path.realpath(val)
+        if not os.path.isfile(resolved):
             PrintUsage(f"Config file not found: {val}")
-        _config_filename = os.path.abspath(val)
+        _config_filename = resolved
     else:
         _config_filename = val
 
@@ -7634,7 +7635,8 @@ def ProcessConfigOverrides(filename):
 
     abs_filename = os.path.abspath(filename)
     cfg_filters = []
-    if os.path.basename(_config_filename) != _config_filename:
+    is_explicit_config = os.path.basename(_config_filename) != _config_filename
+    if is_explicit_config:
         cfg_entries = [(_config_filename, os.path.basename(abs_filename))]
     else:
         cfg_entries = []
@@ -7648,6 +7650,9 @@ def ProcessConfigOverrides(filename):
 
     for cfg_file, base_name in cfg_entries:
         if not os.path.isfile(cfg_file):
+            if is_explicit_config:
+                _cpplint_state.PrintError(f"Config file '{cfg_file}': Can't open for reading\n")
+                sys.exit(1)
             continue
 
         keep_looking = True
@@ -7708,6 +7713,9 @@ def ProcessConfigOverrides(filename):
                         )
 
         except OSError:
+            if is_explicit_config:
+                _cpplint_state.PrintError(f"Config file '{cfg_file}': Can't open for reading\n")
+                sys.exit(1)
             _cpplint_state.PrintError(
                 f"Skipping config file '{cfg_file}': Can't open for reading\n"
             )

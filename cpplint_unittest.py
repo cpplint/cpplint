@@ -7492,7 +7492,7 @@ def test_parse_arguments_and_process_config_explicit_path(tmp_path, monkeypatch)
 
     filenames = cpplint.ParseArguments(["--config=./etc/cpplint/cpplint.cfg", str(source)])
     assert filenames == [str(source)]
-    assert cpplint._config_filename == os.path.abspath("./etc/cpplint/cpplint.cfg")
+    assert cpplint._config_filename == os.path.realpath("./etc/cpplint/cpplint.cfg")
     assert cpplint.ProcessConfigOverrides(str(source)) is True
     assert cpplint._line_length == 111
 
@@ -7503,6 +7503,11 @@ def test_parse_arguments_and_process_config_explicit_path(tmp_path, monkeypatch)
     assert cpplint._config_filename == "CPPLINT.cfg"
     assert cpplint.ProcessConfigOverrides(str(source)) is True
     assert cpplint._line_length == 42
+
+    # Missing or unreadable explicit config fails fatally instead of silently continuing.
+    monkeypatch.setattr(cpplint, "_config_filename", str(tmp_path / "etc" / "deleted.cfg"))
+    with pytest.raises(SystemExit):
+        cpplint.ProcessConfigOverrides(str(source))
 
     # Empty, dot, and missing explicit paths exit via PrintUsage.
     for bad_arg in ("", ".", "..", "./etc/missing.cfg", "./etc"):

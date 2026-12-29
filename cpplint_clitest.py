@@ -342,12 +342,19 @@ def test_config_explicit_path(tmp_path, use_abs):
     src_b.write_text(long_line, encoding="utf-8")
 
     cfg_arg = str(cfg_file) if use_abs else "./etc/cpplint/cpplint.cfg"
-    status, out, err = run_shell_command(
-        BASE_CMD,
-        f"--config={cfg_arg} src/sample.cpp other/sample2.cpp",
+    proc = subprocess.run(
+        [
+            sys.executable,
+            os.path.abspath("./cpplint.py"),
+            f"--config={cfg_arg}",
+            "src/sample.cpp",
+            "other/sample2.cpp",
+        ],
         cwd=str(tmp_path),
+        capture_output=True,
+        check=False,
     )
-    assert status == 0, (out, err)
+    assert proc.returncode == 0, (proc.stdout, proc.stderr)
 
 
 def test_config_explicit_path_exclude_files(tmp_path):
