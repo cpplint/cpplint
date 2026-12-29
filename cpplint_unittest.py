@@ -7476,6 +7476,56 @@ def test_is_parent_or_same_double_slash_root():
     assert not cpplint._IsParentOrSame(root, "//tmp/cpplint_repository/src/a.h")
 
 
+def test_parse_arguments_and_process_config_explicit_path(tmp_path, monkeypatch):
+    """ParseArguments accepts --config paths and ProcessConfigOverrides loads only that file."""
+    cfg_dir = tmp_path / "etc" / "cpplint"
+    cfg_dir.mkdir(parents=True)
+    cfg_file = cfg_dir / "cpplint.cfg"
+    cfg_file.write_text("linelength=111\n", encoding="utf-8")
+    (tmp_path / "CPPLINT.cfg").write_text("linelength=42\n", encoding="utf-8")
+    source = tmp_path / "sample.cpp"
+    source.write_text("int x = 1;\n", encoding="utf-8")
+
+    monkeypatch.setattr(cpplint, "_config_filename", "CPPLINT.cfg")
+    monkeypatch.setattr(cpplint, "_line_length", 80)
+    monkeypatch.chdir(tmp_path)
+
+    filenames = cpplint.ParseArguments(["--config=./etc/cpplint/cpplint.cfg", str(source)])
+    assert filenames == [str(source)]
+    assert cpplint._config_filename == os.path.realpath("./etc/cpplint/cpplint.cfg")
+    assert cpplint.ProcessConfigOverrides(str(source)) is True
+    assert cpplint._line_length == 111
+
+    # Passing a bare filename after an explicit path restores directory-walk mode.
+    cpplint.ParseArguments(
+        ["--config=./etc/cpplint/cpplint.cfg", "--config=CPPLINT.cfg", str(source)]
+    )
+    assert cpplint._config_filename == "CPPLINT.cfg"
+    assert cpplint.ProcessConfigOverrides(str(source)) is True
+    assert cpplint._line_length == 42
+
+    # Missing or unreadable explicit config fails fatally instead of silently continuing.
+    monkeypatch.setattr(cpplint, "_config_filename", str(tmp_path / "etc" / "deleted.cfg"))
+    with pytest.raises(SystemExit):
+        cpplint.ProcessConfigOverrides(str(source))
+
+    # Empty, dot, trailing-slash, and missing explicit paths exit via PrintUsage.
+    bad_args = [
+        "",
+        ".",
+        "..",
+        "./etc/missing.cfg",
+        "./etc",
+        "./etc/cpplint/cpplint.cfg/",
+    ]
+    if os.name != "nt":
+        # Win32 lexically collapses `..` before filesystem lookup.
+        bad_args.append("./etc/nonexistent/../cpplint/cpplint.cfg")
+    for bad_arg in bad_args:
+        with pytest.raises(SystemExit):
+            cpplint.ParseArguments([f"--config={bad_arg}", str(source)])
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX double-slash paths")
 @pytest.mark.parametrize(
     ("metadata", "legacy_svn"),
