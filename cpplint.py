@@ -1083,10 +1083,9 @@ def ProcessConfigOption(val):
     if not val or val in (".", ".."):
         PrintUsage("Config file name must not be empty.")
     if os.path.basename(val) != val:
-        resolved = os.path.realpath(val)
-        if not os.path.isfile(resolved):
+        if not os.path.isfile(val):
             PrintUsage(f"Config file not found: {val}")
-        _config_filename = resolved
+        _config_filename = os.path.realpath(val)
     else:
         _config_filename = val
 
@@ -7623,6 +7622,14 @@ def ProcessFileData(filename, file_extension, lines, error, extra_check_function
     CheckForNewlineAtEOF(filename, lines, error)
 
 
+def _FailExplicitConfig(cfg_file):
+    """Reports an unreadable explicit config file and exits nonzero."""
+    _cpplint_state.PrintError(f"Config file '{cfg_file}': Can't open for reading\n")
+    if _cpplint_state.output_format == "junit":
+        sys.stderr.write(_cpplint_state.FormatJUnitXML())
+    sys.exit(1)
+
+
 def ProcessConfigOverrides(filename):
     """Loads the configuration files and processes the config overrides.
 
@@ -7651,8 +7658,7 @@ def ProcessConfigOverrides(filename):
     for cfg_file, base_name in cfg_entries:
         if not os.path.isfile(cfg_file):
             if is_explicit_config:
-                _cpplint_state.PrintError(f"Config file '{cfg_file}': Can't open for reading\n")
-                sys.exit(1)
+                _FailExplicitConfig(cfg_file)
             continue
 
         keep_looking = True
@@ -7714,8 +7720,7 @@ def ProcessConfigOverrides(filename):
 
         except OSError:
             if is_explicit_config:
-                _cpplint_state.PrintError(f"Config file '{cfg_file}': Can't open for reading\n")
-                sys.exit(1)
+                _FailExplicitConfig(cfg_file)
             _cpplint_state.PrintError(
                 f"Skipping config file '{cfg_file}': Can't open for reading\n"
             )

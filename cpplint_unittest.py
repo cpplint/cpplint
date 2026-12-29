@@ -7509,8 +7509,16 @@ def test_parse_arguments_and_process_config_explicit_path(tmp_path, monkeypatch)
     with pytest.raises(SystemExit):
         cpplint.ProcessConfigOverrides(str(source))
 
-    # Empty, dot, and missing explicit paths exit via PrintUsage.
-    for bad_arg in ("", ".", "..", "./etc/missing.cfg", "./etc"):
+    # Empty, dot, trailing-slash, and missing explicit paths exit via PrintUsage.
+    for bad_arg in (
+        "",
+        ".",
+        "..",
+        "./etc/missing.cfg",
+        "./etc",
+        "./etc/cpplint/cpplint.cfg/",
+        "./etc/nonexistent/../cpplint/cpplint.cfg",
+    ):
         with pytest.raises(SystemExit):
             cpplint.ParseArguments([f"--config={bad_arg}", str(source)])
 
