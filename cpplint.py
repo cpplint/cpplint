@@ -234,8 +234,10 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
       treat all others as separate group of "other system headers". The C headers
       included are those of the C-standard lib and closely related ones.
 
-    config=filename
-      Search for config files with the specified name instead of CPPLINT.cfg
+    config=filename|path
+      Search for config files with the specified filename instead of CPPLINT.cfg,
+      or load only the specified config file when a path with directory
+      components is given.
 
     headers=x,y,...
       The header extensions that cpplint will treat as .h in checks. Values are

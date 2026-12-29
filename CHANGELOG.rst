@@ -5,6 +5,7 @@ Changelog
 TBA
 ===
 
+* Allow ``--config`` to accept an explicit config file path in addition to a bare filename. (#208)
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
