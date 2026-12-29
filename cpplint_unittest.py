@@ -638,7 +638,15 @@ class TestCpplint(CpplintTestBase):
             assert cpplint.CleanseRawStrings(lines) == [first, second + '""', '""', '"");']
 
     def testSplicedEncodingPrefix(self):
-        for parts in (["u", "8R"], ["u8", "R"], ["u", "8", "R"], ["u", "", "8R", ""]):
+        for parts in (
+            ["u", "R"],
+            ["u8", "R"],
+            ["U", "R"],
+            ["L", "R"],
+            ["u", "8R"],
+            ["u", "8", "R"],
+            ["u", "", "8R", ""],
+        ):
             prefix = "\\\n".join(parts)
             lines = (f'auto s = {prefix}"(\n// NOLINTBEGIN(runtime/int)\n)";\nlong x;').splitlines()
             expected = ['auto s = ""'] + ['""'] * len(parts) + ['"";', "long x;"]
@@ -647,6 +655,15 @@ class TestCpplint(CpplintTestBase):
             cpplint.ProcessFileData("test.cc", "cc", lines, errors)
             assert sum("[runtime/int]" in e for e in errors.ResultList()) == 1
             assert not any("[readability/nolint]" in e for e in errors.ResultList())
+
+    def testSplicedEncodingPrefixInOtherTokens(self):
+        for prefix in ("u", "u8", "U", "L"):
+            for lines in (
+                [f"int name_{prefix}\\", "R = 0;"],
+                [f"// example {prefix}\\", 'R"(text)"'],
+                [f"auto s = {prefix}\\", '"text";'],
+            ):
+                assert cpplint.CleanseRawStrings(lines) == lines
 
     def testSplicedRawStringPrefix(self):
         for prefix in ("R", "u8R", "LR", "uR", "UR"):

@@ -1994,7 +1994,7 @@ def IsCppString(line):
 _RE_RAW_STRING_TOKEN = re.compile(
     r'\b(?:R|u8R|uR|UR|LR)"(?P<delimiter>[^\s\\()]*)\('
     r"""|(?P<splice>//.*|"(?:\\.|[^"\\])*\\?|'(?:\\.|[^'\\])*\\?)(?<=\\)$"""
-    r"|(?P<split>\b(?:u8?|(?:u8|[uUL])?R)|/)\\$"
+    r"|(?P<split>\b(?:u8?|[UL]|(?:u8|[uUL])?R)|/)\\$"
     r"|\b[0-9][\w.]*(?:'[\w.]+)*(?P<number>'?\\$)"
     r"|//.*|(?P<comment>/\*)"
     r"|\b[0-9][\w.]*(?:'[\w.]+)+"
