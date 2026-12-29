@@ -219,6 +219,19 @@ class TestSvnRepoSignature(DefCheckBase):
         self.check_all_in_folder("./samples/codelite-sample", 1)
 
 
+def test_recursive_file_filter_with_forward_slashes(tmp_path):
+    source = tmp_path / "src" / "foo.cc"
+    source.parent.mkdir()
+    source.write_text("int x=0;\nint y=0;\n", encoding="utf-8")
+
+    status, out, err = run_shell_command(
+        BASE_CMD, "--recursive --filter=-,+whitespace/operators:src/foo.cc:2 src", cwd=str(tmp_path)
+    )
+    assert status == 1, (out, err)
+    assert b"foo.cc:2:" in err
+    assert b"foo.cc:1:" not in err
+
+
 # Tests for third_party_headers option
 def test_third_party_headers_default(tmp_path):
     # By default, headers with uppercase letters are treated as third-party and not flagged
