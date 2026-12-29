@@ -73,7 +73,7 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
                    [--exclude=path]
                    [--extensions=hpp,cpp,...]
                    [--includeorder=default|standardcfirst]
-                   [--config=filename]
+                   [--config=filename|path]
                    [--quiet]
                    [--version]
         <file> [file] ...
@@ -1075,6 +1075,19 @@ def ProcessIncludeOrderOption(val):
         _include_order = val
     else:
         PrintUsage("Invalid includeorder value %s. Expected default|standardcfirst")
+
+
+def ProcessConfigOption(val):
+    """Sets the config file name or explicit path from --config."""
+    global _config_filename
+    if not val or val in (".", ".."):
+        PrintUsage("Config file name must not be empty.")
+    if os.path.basename(val) != val:
+        if not os.path.isfile(val):
+            PrintUsage(f"Config file not found: {val}")
+        _config_filename = os.path.abspath(val)
+    else:
+        _config_filename = val
 
 
 def ProcessThirdPartyHeadersOption(val):
@@ -7621,17 +7634,23 @@ def ProcessConfigOverrides(filename):
 
     abs_filename = os.path.abspath(filename)
     cfg_filters = []
-    keep_looking = True
-    while keep_looking:
-        abs_path, base_name = os.path.split(abs_filename)
-        if not base_name:
-            break  # Reached the root directory.
+    if os.path.basename(_config_filename) != _config_filename:
+        cfg_entries = [(_config_filename, os.path.basename(abs_filename))]
+    else:
+        cfg_entries = []
+        curr_path = abs_filename
+        while True:
+            abs_path, base_name = os.path.split(curr_path)
+            if not base_name:
+                break  # Reached the root directory.
+            cfg_entries.append((os.path.join(abs_path, _config_filename), base_name))
+            curr_path = abs_path
 
-        cfg_file = os.path.join(abs_path, _config_filename)
-        abs_filename = abs_path
+    for cfg_file, base_name in cfg_entries:
         if not os.path.isfile(cfg_file):
             continue
 
+        keep_looking = True
         try:
             with open(cfg_file, encoding="utf8", errors="replace") as file_handle:
                 for line in file_handle:
@@ -7693,6 +7712,9 @@ def ProcessConfigOverrides(filename):
                 f"Skipping config file '{cfg_file}': Can't open for reading\n"
             )
             keep_looking = False
+
+        if not keep_looking:
+            break
 
     # Apply all the accumulated filters in reverse order (top-level directory
     # config options having the least priority).
@@ -7905,10 +7927,7 @@ def ParseArguments(args):
         elif opt == "--includeorder":
             ProcessIncludeOrderOption(val)
         elif opt == "--config":
-            global _config_filename
-            _config_filename = val
-            if os.path.basename(_config_filename) != _config_filename:
-                PrintUsage("Config file name must not include directory components.")
+            ProcessConfigOption(val)
 
     if not filenames:
         PrintUsage("No files were specified.")

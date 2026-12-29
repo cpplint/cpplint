@@ -320,5 +320,95 @@ def test_utf8_bom_still_reports_missing_own_header(tmp_path, with_bom):
     assert b"[build/include]" in err
 
 
+@pytest.mark.parametrize("use_abs", [False, True])
+def test_config_explicit_path(tmp_path, use_abs):
+    """--config accepts a relative or absolute path and ignores directory-level CPPLINT.cfg."""
+    cfg_dir = tmp_path / "etc" / "cpplint"
+    cfg_dir.mkdir(parents=True)
+    cfg_file = cfg_dir / "cpplint.cfg"
+    cfg_file.write_text("filter=-legal/copyright\nlinelength=100\n", encoding="utf-8")
+
+    # Conflicting root CPPLINT.cfg must not be loaded when an explicit path is given.
+    (tmp_path / "CPPLINT.cfg").write_text("linelength=40\n", encoding="utf-8")
+
+    long_line = "int " + "a" * 85 + " = 0;\n"
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    src_a = src_dir / "sample.cpp"
+    src_a.write_text(long_line, encoding="utf-8")
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    src_b = other_dir / "sample2.cpp"
+    src_b.write_text(long_line, encoding="utf-8")
+
+    cfg_arg = str(cfg_file) if use_abs else "./etc/cpplint/cpplint.cfg"
+    status, out, err = run_shell_command(
+        BASE_CMD,
+        f"--config={cfg_arg} src/sample.cpp other/sample2.cpp",
+        cwd=str(tmp_path),
+    )
+    assert status == 0, (out, err)
+
+
+def test_config_explicit_path_exclude_files(tmp_path):
+    """exclude_files inside an explicit --config path matches target filenames."""
+    cfg_dir = tmp_path / "etc"
+    cfg_dir.mkdir()
+    (cfg_dir / "cpplint.cfg").write_text(
+        "filter=-legal/copyright\nexclude_files=^skip\\.cpp$\n", encoding="utf-8"
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "skip.cpp").write_text("int x=1;\n", encoding="utf-8")
+    (src_dir / "keep.cpp").write_text("int x=1;\n", encoding="utf-8")
+
+    status, out, err = run_shell_command(
+        BASE_CMD, "--config=./etc/cpplint.cfg src/skip.cpp", cwd=str(tmp_path)
+    )
+    assert status == 0, (out, err)
+    assert b"Ignoring" in err or b"Ignoring" in out
+
+    status, out, err = run_shell_command(
+        BASE_CMD, "--config=./etc/cpplint.cfg src/keep.cpp", cwd=str(tmp_path)
+    )
+    assert status == 1, (out, err)
+    assert b"[whitespace/operators]" in err
+
+
+def test_config_bare_filename_walks_parents(tmp_path):
+    """A bare --config filename continues to search upward through parent directories."""
+    (tmp_path / "custom.cfg").write_text("filter=-legal/copyright\n", encoding="utf-8")
+    sub_dir = tmp_path / "sub"
+    sub_dir.mkdir()
+    (sub_dir / "sample.cpp").write_text("int x = 1;\n", encoding="utf-8")
+
+    status, out, err = run_shell_command(
+        BASE_CMD, "--config=custom.cfg sub/sample.cpp", cwd=str(tmp_path)
+    )
+    assert status == 0, (out, err)
+
+
+@pytest.mark.parametrize(
+    ("cfg_arg", "expected_err"),
+    [
+        ("", b"Config file name must not be empty."),
+        (".", b"Config file name must not be empty."),
+        ("..", b"Config file name must not be empty."),
+        ("./etc/missing.cfg", b"Config file not found:"),
+        ("./etc", b"Config file not found:"),
+    ],
+)
+def test_config_invalid_path_arguments(tmp_path, cfg_arg, expected_err):
+    """Invalid or missing explicit --config paths fail with a clear usage error."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "sample.cpp").write_text("int x = 1;\n", encoding="utf-8")
+
+    status, _, err = run_shell_command(
+        BASE_CMD, f"--config={cfg_arg} sample.cpp", cwd=str(tmp_path)
+    )
+    assert status == 1
+    assert expected_err in err
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
