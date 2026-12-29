@@ -211,12 +211,13 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
     exclude=path
       Exclude the given path from the list of files to be linted. Relative
       paths are evaluated relative to the current directory and shell globbing
-      is performed. This flag can be provided multiple times to exclude
-      multiple files.
+      is performed. Use ** to match zero or more directories. This flag can
+      be provided multiple times to exclude multiple files.
 
       Examples:
         --exclude=one.cc
         --exclude=src/*.cc
+        --exclude=src/**/.build
         --exclude=src/*.cc --exclude=test/*.cc
 
     extensions=extension,extension,...
@@ -7893,7 +7894,7 @@ def ParseArguments(args):
             global _excludes
             if not _excludes:
                 _excludes = set()
-            _excludes.update(glob.glob(val))
+            _excludes.update(glob.glob(val, recursive=True))
         elif opt == "--extensions":
             ProcessExtensionsOption(val)
         elif opt == "--headers":

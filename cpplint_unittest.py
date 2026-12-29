@@ -7429,6 +7429,23 @@ def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
 
 
+def test_recursive_exclude_globstar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in ("src/.build", "src/lib/.build", "src/lib/deep/.build", "src/lib/.builder"):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", "--exclude=src/**/.build", "src"])
+
+    assert set(files) == {
+        os.path.join("src", "main.cc"),
+        os.path.join("src", "lib", ".builder", "generated.cc"),
+    }
+
+
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
     """Check component boundaries and cross-drive behavior."""
     root = tmp_path / "repo"
