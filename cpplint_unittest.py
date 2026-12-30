@@ -1662,6 +1662,14 @@ class TestCpplint(CpplintTestBase):
             "char c = '\"'; /* comment (x\nmore */ int b = 0;",
             "",
         )
+        # The comment scanner's token for a character literal must be
+        # the quote itself, not a preceding space: with a space in the
+        # token, the scanner skipped over the /* after 'a' and linted
+        # the comment's contents as code.
+        self.TestMultiLineLint(
+            "char c = 'a';/* comment (with parens\nmore */ int b = 0;",
+            "",
+        )
         self.TestMultiLineLint(
             "int a = 1'000; /* comment (x\nmore */ int b = 0;",
             "",
