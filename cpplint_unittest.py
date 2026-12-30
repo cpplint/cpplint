@@ -7432,7 +7432,13 @@ def test_github_command_escaping():
 def test_recursive_exclude_globstar(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cpplint, "_excludes", None)
-    for directory in ("src/.build", "src/lib/.build", "src/lib/deep/.build", "src/lib/.builder"):
+    for directory in (
+        "src/.build",
+        "src/lib/.build",
+        "src/lib/deep/.build",
+        "src/.hidden/.build",
+        "src/lib/.builder",
+    ):
         path = tmp_path / directory
         path.mkdir(parents=True)
         (path / "generated.cc").touch()
@@ -7444,6 +7450,20 @@ def test_recursive_exclude_globstar(tmp_path, monkeypatch):
         os.path.join("src", "main.cc"),
         os.path.join("src", "lib", ".builder", "generated.cc"),
     }
+
+
+def test_recursive_exclude_globstar_hidden_dirs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in ("src/.build", "src/.hidden/.build"):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", "--exclude=src/**/generated.cc", "src"])
+
+    assert set(files) == {os.path.join("src", "main.cc")}
 
 
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
