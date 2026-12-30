@@ -2177,19 +2177,37 @@ def _RemoveMultiLineComment(lines, begin, begin_col, end, end_col):
     prefix = lines[begin][:begin_col].rstrip()
     suffix = lines[end][end_col:].strip()
     indent = re.match(r"\s*", lines[end]).group(0)
+    # ProcessLine parses NOLINT suppressions from the raw lines after
+    # this replacement, so a directive written inside the comment (most
+    # importantly on the opening line, after code) would be lost.
+    # Remember any directive in the comment text and re-attach it as a
+    # // comment on the same line below.
+    directives = {}
+    for i in range(begin, end + 1):
+        start = begin_col if i == begin else 0
+        stop = end_col if i == end else len(lines[i])
+        matched = re.search(
+            r"\bNOLINT(?:NEXTLINE|BEGIN|END)?\b(?:\([^)]+\))?", lines[i][start:stop]
+        )
+        if matched:
+            directives[i] = matched.group(0)
     for i in range(begin, end + 1):
         lines[i] = "/**/"
     if prefix:
         lines[begin] = prefix + " /**/"
     if not suffix:
-        return (end + 1, 0)
-    if end == begin:
+        result = (end + 1, 0)
+    elif end == begin:
         lines[end] = prefix + " /**/ " + suffix if prefix else "/**/ " + suffix
-        return (end, len(lines[end]) - len(suffix))
-    # Keep the closing line's indentation so the code after the comment
-    # is not moved to column 0.
-    lines[end] = indent + "/**/ " + suffix
-    return (end, len(indent) + len("/**/ "))
+        result = (end, len(lines[end]) - len(suffix))
+    else:
+        # Keep the closing line's indentation so the code after the comment
+        # is not moved to column 0.
+        lines[end] = indent + "/**/ " + suffix
+        result = (end, len(indent) + len("/**/ "))
+    for i, directive in directives.items():
+        lines[i] += "  // " + directive
+    return result
 
 
 def RemoveMultiLineCommentsFromRange(lines, begin, end):
@@ -2213,9 +2231,13 @@ def RemoveMultiLineComments(filename, lines, error):
             return
         begin, begin_col, end, end_col = found
         if end >= len(lines):
+            # The only caller, ProcessFileData, prepends a marker line,
+            # so begin is already the 1-based line number of the opening
+            # marker. (Previously this reported one line past the end of
+            # a file whose last line opens an unterminated comment.)
             error(
                 filename,
-                begin + 1,
+                begin,
                 "readability/multiline_comment",
                 5,
                 "Could not find end of multi-line comment",
