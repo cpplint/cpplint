@@ -2047,7 +2047,7 @@ def CleanseRawStrings(raw_lines):
 
 # Tokens that affect whether a /* marker starts a comment: line comments,
 # comment markers, raw string openings, and string/character literals.
-_RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"| \'')
+_RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"|\'')
 
 
 def _IsDigitSeparator(line, start):
