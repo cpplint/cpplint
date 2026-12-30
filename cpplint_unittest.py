@@ -1681,6 +1681,47 @@ class TestCpplint(CpplintTestBase):
             "int n = 0xAB'CD; /* comment (x\nmore */ int b = 0;",
             "",
         )
+        # A NOLINT directive on the opening line of a multi-line comment
+        # that starts after code must survive comment removal, so the
+        # suppression still applies to the code on that line.
+        lines = [
+            "int x=0;  /* NOLINT(whitespace/operators)",
+            "             explanation */",
+        ]
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert "NOLINT(whitespace/operators)" in lines[0]
+        # An unterminated comment is reported on the line where it opens.
+        # ProcessFileData prepends a marker line, so line numbers and
+        # indices both start at 1 in that path.
+        captured = []
+
+        def capture_error(filename, linenum, category, confidence, message):
+            captured.append((linenum, message))
+
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            ["int a;", "int n = 0;  /* unfinished"],
+            capture_error,
+        )
+        assert (2, "Could not find end of multi-line comment") in captured
+        # End to end: the NOLINT above suppresses the whitespace/operators
+        # warning for the code before the comment on the opening line.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            [
+                "int x=0;  /* NOLINT(whitespace/operators)",
+                "             explanation */",
+            ],
+            error_collector,
+        )
+        results = error_collector.Results()
+        if not isinstance(results, str):
+            results = "\n".join(results)
+        assert "Missing spaces around =" not in results
         # The closing line's indentation is kept for code after the
         # comment, and a */ inside a string after the comment does not
         # swallow the code before it.
