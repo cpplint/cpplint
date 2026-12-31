@@ -211,12 +211,14 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
     exclude=path
       Exclude the given path from the list of files to be linted. Relative
       paths are evaluated relative to the current directory and shell globbing
-      is performed. This flag can be provided multiple times to exclude
-      multiple files.
+      is performed. Patterns with a ** path component match zero or more
+      directories, including dot-prefixed entries. This flag can be provided
+      multiple times to exclude multiple files.
 
       Examples:
         --exclude=one.cc
         --exclude=src/*.cc
+        --exclude=src/**/.build
         --exclude=src/*.cc --exclude=test/*.cc
 
     extensions=extension,extension,...
@@ -7893,7 +7895,7 @@ def ParseArguments(args):
             global _excludes
             if not _excludes:
                 _excludes = set()
-            _excludes.update(glob.glob(val))
+            _excludes.update(_ExpandExcludePattern(val))
         elif opt == "--extensions":
             ProcessExtensionsOption(val)
         elif opt == "--headers":
@@ -7985,6 +7987,21 @@ def _ExpandDirectories(filenames):
     return [
         filename for filename in expanded if os.path.splitext(filename)[1][1:] in GetAllExtensions()
     ]
+
+
+def _HasRecursiveGlobstar(pattern):
+    """Return True if pattern contains a standalone '**' path component."""
+    pattern = os.path.splitdrive(pattern)[1]
+    if os.altsep:
+        pattern = pattern.replace(os.altsep, os.sep)
+    return "**" in pattern.split(os.sep)
+
+
+def _ExpandExcludePattern(pattern):
+    """Expand an --exclude glob pattern, including hidden entries for '**'."""
+    if _HasRecursiveGlobstar(pattern):
+        return glob.glob(pattern, recursive=True, include_hidden=True)
+    return glob.glob(pattern)
 
 
 def _FilterExcludedFiles(fnames):

@@ -6213,10 +6213,10 @@ class TestCleansedLines:
 
 class TestOrderOfIncludes(CpplintTestBase):
     @pytest.fixture(autouse=True)
-    def setUp(self):
+    def setUp(self, monkeypatch):
         CpplintTestBase.setUp(self)
         self.include_state = cpplint._IncludeState()
-        os.path.abspath = lambda value: value
+        monkeypatch.setattr(os.path, "abspath", lambda value: value)
 
     def testCheckNextIncludeOrder_OtherThenCpp(self):
         assert self.include_state.CheckNextIncludeOrder(cpplint._OTHER_HEADER) == ""
@@ -7427,6 +7427,124 @@ def run_around_tests(pytestconfig: pytest.Config):
 def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
+
+
+def test_recursive_exclude_globstar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in (
+        "src/.build",
+        "src/lib/.build",
+        "src/lib/deep/.build",
+        "src/.hidden/.build",
+        "src/lib/.builder",
+    ):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", "--exclude=src/**/.build", "src"])
+
+    assert set(files) == {
+        os.path.join("src", "main.cc"),
+        os.path.join("src", "lib", ".builder", "generated.cc"),
+    }
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive-relative paths")
+def test_recursive_exclude_drive_relative_globstar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in (
+        "src/.build",
+        "src/lib/.build",
+        "src/lib/deep/.build",
+        "src/.hidden/.build",
+        "src/lib/.builder",
+    ):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", f"--exclude={tmp_path.drive}**/.build", "src"])
+
+    assert set(files) == {
+        os.path.join("src", "main.cc"),
+        os.path.join("src", "lib", ".builder", "generated.cc"),
+    }
+
+
+def test_recursive_exclude_globstar_hidden_dirs(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in ("src/.build", "src/.hidden/.build"):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", "--exclude=src/**/generated.cc", "src"])
+
+    assert set(files) == {os.path.join("src", "main.cc")}
+
+
+def test_ordinary_exclude_preserves_hidden_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    demo = tmp_path / "demo"
+    hidden = demo / ".hidden"
+    hidden.mkdir(parents=True)
+    for name in ("a.cc", ".env.cc", ".hidden/h.cc", ".hidden/.dot.cc"):
+        (demo / name).touch()
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/*.cc", "demo"])) == {
+        os.path.join("demo", ".env.cc"),
+        os.path.join("demo", ".hidden", "h.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--exclude=demo/*.cc", "demo/a.cc", "demo/.env.cc"])) == {
+        "demo/.env.cc"
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.env.cc", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".hidden", "h.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.hidden", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".env.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.hidden/*.cc", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".env.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+
+def test_has_recursive_globstar_requires_path_component():
+    assert cpplint._HasRecursiveGlobstar("src/**/.build")
+    assert cpplint._HasRecursiveGlobstar("**/generated.cc")
+    assert cpplint._HasRecursiveGlobstar("src/**")
+    if os.altsep:
+        assert cpplint._HasRecursiveGlobstar(f"src{os.sep}**{os.sep}.build")
+    if os.name == "nt":
+        assert cpplint._HasRecursiveGlobstar("C:**/.build")
+        assert cpplint._HasRecursiveGlobstar(r"C:**\.build")
+        assert cpplint._HasRecursiveGlobstar(r"C:\**\.build")
+        assert not cpplint._HasRecursiveGlobstar("C:**.cc")
+    assert not cpplint._HasRecursiveGlobstar("demo/*.cc")
+    assert not cpplint._HasRecursiveGlobstar("demo/a**b.cc")
+    assert not cpplint._HasRecursiveGlobstar("**.cc")
 
 
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
