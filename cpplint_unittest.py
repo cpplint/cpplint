@@ -7466,6 +7466,58 @@ def test_recursive_exclude_globstar_hidden_dirs(tmp_path, monkeypatch):
     assert set(files) == {os.path.join("src", "main.cc")}
 
 
+def test_ordinary_exclude_preserves_hidden_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    demo = tmp_path / "demo"
+    hidden = demo / ".hidden"
+    hidden.mkdir(parents=True)
+    for name in ("a.cc", ".env.cc", ".hidden/h.cc", ".hidden/.dot.cc"):
+        (demo / name).touch()
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/*.cc", "demo"])) == {
+        os.path.join("demo", ".env.cc"),
+        os.path.join("demo", ".hidden", "h.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--exclude=demo/*.cc", "demo/a.cc", "demo/.env.cc"])) == {
+        "demo/.env.cc"
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.env.cc", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".hidden", "h.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.hidden", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".env.cc"),
+    }
+
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    assert set(cpplint.ParseArguments(["--recursive", "--exclude=demo/.hidden/*.cc", "demo"])) == {
+        os.path.join("demo", "a.cc"),
+        os.path.join("demo", ".env.cc"),
+        os.path.join("demo", ".hidden", ".dot.cc"),
+    }
+
+
+def test_has_recursive_globstar_requires_path_component():
+    assert cpplint._HasRecursiveGlobstar("src/**/.build")
+    assert cpplint._HasRecursiveGlobstar("**/generated.cc")
+    assert cpplint._HasRecursiveGlobstar("src/**")
+    if os.altsep:
+        assert cpplint._HasRecursiveGlobstar(f"src{os.sep}**{os.sep}.build")
+    assert not cpplint._HasRecursiveGlobstar("demo/*.cc")
+    assert not cpplint._HasRecursiveGlobstar("demo/a**b.cc")
+    assert not cpplint._HasRecursiveGlobstar("**.cc")
+
+
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
     """Check component boundaries and cross-drive behavior."""
     root = tmp_path / "repo"
