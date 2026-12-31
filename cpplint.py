@@ -7991,6 +7991,7 @@ def _ExpandDirectories(filenames):
 
 def _HasRecursiveGlobstar(pattern):
     """Return True if pattern contains a standalone '**' path component."""
+    pattern = os.path.splitdrive(pattern)[1]
     if os.altsep:
         pattern = pattern.replace(os.altsep, os.sep)
     return "**" in pattern.split(os.sep)

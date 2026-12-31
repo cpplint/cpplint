@@ -6213,10 +6213,10 @@ class TestCleansedLines:
 
 class TestOrderOfIncludes(CpplintTestBase):
     @pytest.fixture(autouse=True)
-    def setUp(self):
+    def setUp(self, monkeypatch):
         CpplintTestBase.setUp(self)
         self.include_state = cpplint._IncludeState()
-        os.path.abspath = lambda value: value
+        monkeypatch.setattr(os.path, "abspath", lambda value: value)
 
     def testCheckNextIncludeOrder_OtherThenCpp(self):
         assert self.include_state.CheckNextIncludeOrder(cpplint._OTHER_HEADER) == ""
@@ -7452,6 +7452,30 @@ def test_recursive_exclude_globstar(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows drive-relative paths")
+def test_recursive_exclude_drive_relative_globstar(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cpplint, "_excludes", None)
+    for directory in (
+        "src/.build",
+        "src/lib/.build",
+        "src/lib/deep/.build",
+        "src/.hidden/.build",
+        "src/lib/.builder",
+    ):
+        path = tmp_path / directory
+        path.mkdir(parents=True)
+        (path / "generated.cc").touch()
+    (tmp_path / "src/main.cc").touch()
+
+    files = cpplint.ParseArguments(["--recursive", f"--exclude={tmp_path.drive}**/.build", "src"])
+
+    assert set(files) == {
+        os.path.join("src", "main.cc"),
+        os.path.join("src", "lib", ".builder", "generated.cc"),
+    }
+
+
 def test_recursive_exclude_globstar_hidden_dirs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cpplint, "_excludes", None)
@@ -7513,6 +7537,11 @@ def test_has_recursive_globstar_requires_path_component():
     assert cpplint._HasRecursiveGlobstar("src/**")
     if os.altsep:
         assert cpplint._HasRecursiveGlobstar(f"src{os.sep}**{os.sep}.build")
+    if os.name == "nt":
+        assert cpplint._HasRecursiveGlobstar("C:**/.build")
+        assert cpplint._HasRecursiveGlobstar(r"C:**\.build")
+        assert cpplint._HasRecursiveGlobstar(r"C:\**\.build")
+        assert not cpplint._HasRecursiveGlobstar("C:**.cc")
     assert not cpplint._HasRecursiveGlobstar("demo/*.cc")
     assert not cpplint._HasRecursiveGlobstar("demo/a**b.cc")
     assert not cpplint._HasRecursiveGlobstar("**.cc")
