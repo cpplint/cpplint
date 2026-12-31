@@ -7208,7 +7208,12 @@ def _IsInNamedScope(prefix):
         # 'Compat<int> ::std' is in a named scope, but 'template <typename T> ::std',
         # 'x > ::std' and 'a < b && x > ::std' aren't.
         start, _ = FindStartOfExpressionInLine(prefix, len(prefix) - 1, [])
-        if start < 0 or prefix[start - 1 : start + 2] == " < ":
+        if start < 0:
+            return False
+        # Spaces around '<' are valid in template arguments. A logical
+        # operator between operands is instead evidence of a comparison
+        # expression, e.g. 'a < b && x > ::std::string_view(...)'.
+        if re.search(r"\b\w+\s*(?:&&|\|\|)\s*\w+\b", prefix[start + 1 : -1]):
             return False
         prefix = prefix[:start].rstrip()
     matched = re.search(r"\b\w+$", prefix)
@@ -7218,9 +7223,11 @@ def _IsInNamedScope(prefix):
 def _FindStdStringViewLines(clean_lines):
     """Finds the lines that use std::string_view.
 
-    An unqualified string_view counts as well, unless another string_view comes
-    first on the line or a using declaration in an enclosing block imports
-    string_view from another namespace.
+    An unqualified string_view counts when it is followed by a declarator,
+    unless another string_view comes first on the line or a using declaration
+    in an enclosing block imports string_view from another namespace.
+    A bare identifier in an expression is ambiguous and is not enough evidence
+    that the standard type is in use.
 
     Args:
       clean_lines: A CleansedLines instance containing the file.
@@ -7262,6 +7269,10 @@ def _FindStdStringViewLines(clean_lines):
                 is_first
                 and import_depth is None
                 and not line[: matched.start()].rstrip().endswith("::")
+                and re.match(
+                    r"\s*(?:(?:const|volatile)\b\s*)*(?:[*&]\s*)*\b[A-Za-z_]\w*",
+                    line[matched.end() :],
+                )
             ):
                 linenums.add(linenum)
             is_first = False

@@ -1214,6 +1214,9 @@ class TestCpplint(CpplintTestBase):
             "Compat<int>::std::string_view name;",
             "Compat<int> ::std::string_view name;",
             "Compat <int>::std::string_view name;",
+            "Compat < int >::std::string_view name;",
+            "Compat < compat::Container<int> >::std::string_view name;",
+            "Compat < int && >::std::string_view name;",
             "Compat<std::vector<int>> :: std::string_view name;",
         ):
             self.TestIncludeWhatYouUse(code, "")
@@ -1268,6 +1271,27 @@ class TestCpplint(CpplintTestBase):
             self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
         code = "using absl::string_view;\nvoid g() { using absl::string_view; }\nstring_view name;"
         self.TestIncludeWhatYouUse(code, "")
+
+    def testIncludeWhatYouUseStringViewValueNames(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "struct S { int string_view; };",
+            "auto string_view = StringView(data);\nparse(string_view);",
+            "duckdb_fmt::basic_string_view<char> string_view(data);\nformat(string_view);",
+            "return string_view;",
+            "auto n = string_view.size();",
+            "s.string_view = 0;",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+        for code in (
+            "string_view name;",
+            "const string_view& name = value;",
+            "string_view const *name;",
+            "void f(string_view name);",
+            "auto string_view = StringView(data);\nparse(std::string_view(string_view));",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+            self.TestIncludeWhatYouUse("#include <string_view>\n" + code, "")
 
     def testIncludeWhatYouUseStringViewMixedNamespaces(self):
         warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
