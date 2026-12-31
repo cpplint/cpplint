@@ -1730,6 +1730,48 @@ class TestCpplint(CpplintTestBase):
         if not isinstance(results, str):
             results = "\n".join(results)
         assert "Missing spaces around =" not in results
+        # A second digit separator, and a separator in the fractional
+        # part of a hexadecimal float, are still separators: the /*
+        # inside the string after them is not a comment, so the code
+        # on the following lines is still linted.
+        for first_line in (
+            "int n = 0xAB'CD'EF; const char* s = \"'/*\";",
+            "double n = 0x1.A'Bp3; const char* s = \"'/*\";",
+        ):
+            error_collector = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData(
+                "foo.cc",
+                "cc",
+                [first_line, "long visible;", 'const char* end = "*/";', ""],
+                error_collector,
+            )
+            results = error_collector.Results()
+            if not isinstance(results, str):
+                results = "\n".join(results)
+            assert "rather than the C type long" in results
+        # A NOLINTEND retained from a multi-line comment must stay the
+        # first directive on the closing line: ParseNolintSuppressions
+        # reads only the first one, so appending it behind the closing
+        # line's own NOLINT would leave the block open.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2026 Your Company.",
+                "/* NOLINTBEGIN(runtime/int)",
+                "*/",
+                "long a;",
+                "/* explanation",
+                "NOLINTEND */ long b;  // NOLINT(runtime/int)",
+                "long c;",
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == (
+            "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
+        )
         # The closing line's indentation is kept for code after the
         # comment, and a */ inside a string after the comment does not
         # swallow the code before it.
