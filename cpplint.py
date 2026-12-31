@@ -2228,9 +2228,7 @@ def _RemoveMultiLineComment(lines, begin, begin_col, end, end_col):
             # the suffix instead of appending it behind the suffix's
             # directive, where it would never be read.
             marker = lines[i].find("/**/")
-            lines[i] = (
-                lines[i][: marker + 4] + " /* " + directive + " */" + lines[i][marker + 4 :]
-            )
+            lines[i] = lines[i][: marker + 4] + " /* " + directive + " */" + lines[i][marker + 4 :]
         else:
             lines[i] += "  // " + directive
     return result
