@@ -1189,6 +1189,121 @@ class TestCpplint(CpplintTestBase):
                 == "Add #include <vector> for vector<>  [build/include_what_you_use] [4]"
             )
 
+    def testIncludeWhatYouUseStringView(self):
+        self.TestIncludeWhatYouUse(
+            "#include <string>\nstd::string_view name;",
+            "Add #include <string_view> for string_view  [build/include_what_you_use] [4]",
+        )
+        self.TestIncludeWhatYouUse("#include <string_view>\nstd::string_view name;", "")
+        self.TestIncludeWhatYouUse("absl::string_view name;", "")
+
+    def testIncludeWhatYouUseStringViewNonStdNamespace(self):
+        self.TestIncludeWhatYouUse("nonstd::string_view name;", "")
+        self.TestIncludeWhatYouUse("nonstd :: string_view name;", "")
+        self.TestIncludeWhatYouUse("absl::string_view string_view;", "")
+
+    def testIncludeWhatYouUseStringViewNestedStdNamespace(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "compat::std::string_view name;",
+            "::compat::std::string_view name;",
+            "compat:: std::string_view name;",
+            "compat ::std::string_view name;",
+            "compat :: std :: string_view name;",
+            "compat  ::  std::string_view name;",
+            "Compat<int>::std::string_view name;",
+            "Compat<int> ::std::string_view name;",
+            "Compat <int>::std::string_view name;",
+            "Compat < int >::std::string_view name;",
+            "Compat < compat::Container<int> >::std::string_view name;",
+            "Compat < int && >::std::string_view name;",
+            "Compat<std::vector<int>> :: std::string_view name;",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+        for code in (
+            "::std::string_view name;",
+            ":: std :: string_view name;",
+            "const ::std::string_view name;",
+            "const :: std :: string_view name;",
+            "return ::std::string_view(p);",
+            "sizeof ::std::string_view{};",
+            "if (a and not ::std::string_view(p).empty()) {",
+            "class Name : public ::std::string_view {",
+            "if (x > ::std::string_view(p)) {",
+            "if (a < b && x > ::std::string_view(p)) {",
+            "template <typename T> ::std::string_view f(T t);",
+            "template <typename T>::std::string_view f(T t);",
+            "Wrapper<::std::string_view> name;",
+            "void f(compat::std::string_view a, std::string_view b);",
+            "void f(compat::std::string_view a, ::std::string_view b);",
+            "void f(std::string_view a, compat::std::string_view b);",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+
+    def testIncludeWhatYouUseStringViewImportedFromOtherNamespace(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "using absl::string_view;",
+            "using ::absl::string_view;",
+            "using typename absl::string_view;",
+            "using string_view = absl::string_view;",
+        ):
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", "")
+            self.TestIncludeWhatYouUse(code + "\nvoid f(std::string_view name);", warning)
+        for code in (
+            "using std::string_view;",
+            "using ::std::string_view;",
+            "using typename std::string_view;",
+            "using string_view = std::string_view;",
+            "using string_view = const std::string_view;",
+            "using View = absl::string_view;",
+        ):
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
+
+    def testIncludeWhatYouUseStringViewImportScope(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "void g() { using absl::string_view; }",
+            "void g() {\n  using absl::string_view;\n  if (b) {\n  }\n  string_view name;\n}",
+            "namespace a {\nusing string_view = absl::string_view;\nvoid g(string_view name);\n}",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+            self.TestIncludeWhatYouUse(code + "\nvoid f(string_view name);", warning)
+        code = "using absl::string_view;\nvoid g() { using absl::string_view; }\nstring_view name;"
+        self.TestIncludeWhatYouUse(code, "")
+
+    def testIncludeWhatYouUseStringViewValueNames(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "struct S { int string_view; };",
+            "auto string_view = StringView(data);\nparse(string_view);",
+            "duckdb_fmt::basic_string_view<char> string_view(data);\nformat(string_view);",
+            "return string_view;",
+            "auto n = string_view.size();",
+            "s.string_view = 0;",
+        ):
+            self.TestIncludeWhatYouUse(code, "")
+        for code in (
+            "string_view name;",
+            "const string_view& name = value;",
+            "string_view const *name;",
+            "void f(string_view name);",
+            "auto string_view = StringView(data);\nparse(std::string_view(string_view));",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+            self.TestIncludeWhatYouUse("#include <string_view>\n" + code, "")
+
+    def testIncludeWhatYouUseStringViewMixedNamespaces(self):
+        warning = "Add #include <string_view> for string_view  [build/include_what_you_use] [4]"
+        for code in (
+            "void f(absl::string_view a, std::string_view b);",
+            "void f(std::string_view b, absl::string_view a);",
+            "void f(nonstd::string_view a, std :: string_view b);",
+            "string_view name;",
+        ):
+            self.TestIncludeWhatYouUse(code, warning)
+            self.TestIncludeWhatYouUse("#include <string_view>\n" + code, "")
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>

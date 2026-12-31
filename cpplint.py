@@ -6972,6 +6972,7 @@ _HEADERS_MAYBE_TEMPLATES: tuple[tuple[str, tuple[str, ...]], ...] = (
 _HEADERS_TYPES_OR_OBJS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # String and others are special -- it is a non-templatized type in STL.
     ("<string>", ("string",)),
+    ("<string_view>", ("string_view",)),
     ("<iostream>", ("cin", "cout", "cerr", "clog", "wcin", "wcout", "wcerr", "wclog")),
     ("<cstdio>", ("FILE", "fpos_t")),
 )
@@ -7071,6 +7072,59 @@ for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
         for _type_or_obj in _types_or_objs
     )
 
+# Match braces, 'using absl::string_view;', 'using string_view = absl::string_view;'
+# and any other string_view, with 'std::' if that's right in front of it.
+_RE_PATTERN_STRING_VIEW = re.compile(
+    r"[{}]"
+    r"|\busing\s+(?:string_view\s*=)?(?P<imported>[\w\s:]*::\s*)string_view\s*;"
+    r"|(?P<std>\bstd\s*::\s*)?\bstring_view\b"
+)
+# Keywords that may precede a leading '::', as in 'const ::std::string_view'.
+_KEYWORDS_BEFORE_GLOBAL_SCOPE = frozenset(
+    (
+        "and",
+        "bitand",
+        "bitor",
+        "case",
+        "co_await",
+        "co_return",
+        "co_yield",
+        "compl",
+        "const",
+        "consteval",
+        "constexpr",
+        "constinit",
+        "delete",
+        "do",
+        "else",
+        "explicit",
+        "extern",
+        "friend",
+        "inline",
+        "mutable",
+        "new",
+        "not",
+        "operator",
+        "or",
+        "private",
+        "protected",
+        "public",
+        "register",
+        "return",
+        "sizeof",
+        "static",
+        "template",
+        "thread_local",
+        "throw",
+        "typedef",
+        "typename",
+        "using",
+        "virtual",
+        "volatile",
+        "xor",
+    )
+)
+
 _re_pattern_functions: list[tuple[re.Pattern, str, str]] = []
 for _header, _functions in _HEADERS_FUNCTIONS:
     # Match printf(..., ...), but not foo->printf, foo.printf or
@@ -7137,6 +7191,94 @@ def FilesBelongToSameModule(filename_cc, filename_h):
     return files_belong_to_same_module, common_path
 
 
+def _IsInNamedScope(prefix):
+    """Checks if the name after prefix belongs to a namespace or a class.
+
+    Args:
+      prefix: The part of the line in front of the name.
+
+    Returns:
+      True for 'compat::' and 'Compat<int>::', False for 'const ::' and ''.
+    """
+    prefix = prefix.rstrip()
+    if not prefix.endswith("::"):
+        return False
+    prefix = prefix[:-2].rstrip()
+    if prefix.endswith(">"):
+        # 'Compat<int> ::std' is in a named scope, but 'template <typename T> ::std',
+        # 'x > ::std' and 'a < b && x > ::std' aren't.
+        start, _ = FindStartOfExpressionInLine(prefix, len(prefix) - 1, [])
+        if start < 0:
+            return False
+        # Spaces around '<' are valid in template arguments. A logical
+        # operator between operands is instead evidence of a comparison
+        # expression, e.g. 'a < b && x > ::std::string_view(...)'.
+        if re.search(r"\b\w+\s*(?:&&|\|\|)\s*\w+\b", prefix[start + 1 : -1]):
+            return False
+        prefix = prefix[:start].rstrip()
+    matched = re.search(r"\b\w+$", prefix)
+    return bool(matched) and matched[0] not in _KEYWORDS_BEFORE_GLOBAL_SCOPE
+
+
+def _FindStdStringViewLines(clean_lines):
+    """Finds the lines that use std::string_view.
+
+    An unqualified string_view counts when it is followed by a declarator,
+    unless another string_view comes first on the line or a using declaration
+    in an enclosing block imports string_view from another namespace.
+    A bare identifier in an expression is ambiguous and is not enough evidence
+    that the standard type is in use.
+
+    Args:
+      clean_lines: A CleansedLines instance containing the file.
+
+    Returns:
+      A set of line numbers.
+    """
+    linenums = set()
+    if not any("string_view" in line for line in clean_lines.elided):
+        return linenums
+
+    depth = 0
+    # Depth of the outermost block that imports another string_view.
+    import_depth = None
+    for linenum, line in enumerate(clean_lines.elided):
+        if line.startswith("#"):
+            continue
+        is_first = True
+        for matched in _RE_PATTERN_STRING_VIEW.finditer(line):
+            if matched[0] == "{":
+                depth += 1
+                continue
+            if matched[0] == "}":
+                depth = max(depth - 1, 0)
+                if import_depth is not None and depth < import_depth:
+                    import_depth = None
+                continue
+
+            if matched["imported"]:
+                scopes = re.findall(r"\w+", matched["imported"])
+                if [s for s in scopes if s not in _KEYWORDS_BEFORE_GLOBAL_SCOPE] == ["std"]:
+                    linenums.add(linenum)
+                elif import_depth is None:
+                    import_depth = depth
+            elif matched["std"]:
+                if not _IsInNamedScope(line[: matched.start()]):
+                    linenums.add(linenum)
+            elif (
+                is_first
+                and import_depth is None
+                and not line[: matched.start()].rstrip().endswith("::")
+                and re.match(
+                    r"\s*(?:(?:const|volatile)\b\s*)*(?:[*&]\s*)*\b[A-Za-z_]\w*",
+                    line[matched.end() :],
+                )
+            ):
+                linenums.add(linenum)
+            is_first = False
+    return linenums
+
+
 def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=codecs):
     """Reports for missing stl includes.
 
@@ -7156,6 +7298,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
     """
     required = {}  # A map of header name to linenumber and the template entity.
     # Example of required: { '<functional>': (1219, 'less<>') }
+    string_view_linenums = _FindStdStringViewLines(clean_lines)
 
     for linenum in range(clean_lines.NumLines()):
         line = clean_lines.elided[linenum]
@@ -7167,6 +7310,12 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         _re_patterns.extend(_re_pattern_functions)
         for pattern, item, header in _re_patterns:
             matched = pattern.search(line)
+            if matched and header == "<string_view>":
+                # Its scope matters, so it isn't enough to match the name.
+                if linenum in string_view_linenums:
+                    required[header] = (linenum, item)
+                continue
+
             if matched:
                 # Don't warn about strings in non-STL namespaces:
                 # (We check only the first match per line; good enough.)
