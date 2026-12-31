@@ -2061,7 +2061,7 @@ def _IsDigitSeparator(line, start):
     """
     if start <= 0 or start + 1 >= len(line):
         return False
-# Scan back across earlier separators (0xAB'CD'EF) and across a
+    # Scan back across earlier separators (0xAB'CD'EF) and across a
     # radix point (the fractional part of 0x1.A'Bp3), then drop the
     # separators: what remains must read as one numeric literal.
     begin = start - 1
