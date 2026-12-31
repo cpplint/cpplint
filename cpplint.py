@@ -2220,7 +2220,19 @@ def _RemoveMultiLineComment(lines, begin, begin_col, end, end_col):
         lines[end] = indent + "/**/ " + suffix
         result = (end, len(indent) + len("/**/ "))
     for i, directive in directives.items():
-        lines[i] += "  // " + directive
+        if i == end and suffix and re.search(r"\bNOLINT", suffix):
+            # ParseNolintSuppressions reads only the first directive on
+            # a line, and in the source the comment's directive came
+            # before the closing line's own directive. Keep that order:
+            # put the retained directive, as a block comment, ahead of
+            # the suffix instead of appending it behind the suffix's
+            # directive, where it would never be read.
+            marker = lines[i].find("/**/")
+            lines[i] = (
+                lines[i][: marker + 4] + " /* " + directive + " */" + lines[i][marker + 4 :]
+            )
+        else:
+            lines[i] += "  // " + directive
     return result
 
 
