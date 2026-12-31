@@ -2061,17 +2061,31 @@ def _IsDigitSeparator(line, start):
     """
     if start <= 0 or start + 1 >= len(line):
         return False
+# Scan back across earlier separators (0xAB'CD'EF) and across a
+    # radix point (the fractional part of 0x1.A'Bp3), then drop the
+    # separators: what remains must read as one numeric literal.
     begin = start - 1
-    while begin >= 0 and line[begin].isalnum():
+    while begin >= 0 and (line[begin].isalnum() or line[begin] in "'."):
         begin -= 1
-    token = line[begin + 1 : start]
+    token = line[begin + 1 : start].replace("'", "")
     if not token:
         return False
     after = line[start + 1]
     if token.isdigit():
         return after.isdigit()
+    if token.count(".") == 1:
+        whole, _, frac = token.partition(".")
+        if whole.isdigit() and frac.isdigit():
+            return after.isdigit()
     prefix, rest = token[:2].lower(), token[2:]
     if prefix == "0x" and rest:
+        if rest.count(".") == 1:
+            digits = rest.replace(".", "")
+            return (
+                bool(digits)
+                and all(c in "0123456789abcdefABCDEF" for c in digits)
+                and (after in "0123456789abcdefABCDEF" or after in "pP")
+            )
         return all(c in "0123456789abcdefABCDEF" for c in rest) and (
             after in "0123456789abcdefABCDEF"
         )
