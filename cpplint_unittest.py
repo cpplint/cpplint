@@ -1282,6 +1282,10 @@ class TestCpplint(CpplintTestBase):
         )
         self.TestIncludeWhatYouUse("int max(0), copy(max), min();", "")
         self.TestIncludeWhatYouUse("int n = mylib::min<int>(a, b);", "")
+        self.TestIncludeWhatYouUse(
+            "int n = cond ? a:min<int>(a, b);",
+            "Add #include <algorithm> for min  [build/include_what_you_use] [4]",
+        )
         self.TestIncludeWhatYouUse("int n = mystd::max(a, b);", "")
         self.TestIncludeWhatYouUse("buffer.copy<char>(dest);", "")
         self.TestIncludeWhatYouUse("buffer->copy<char>(dest);", "")

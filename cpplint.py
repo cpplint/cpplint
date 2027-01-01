@@ -7047,7 +7047,7 @@ _re_pattern_headers_maybe_templates.extend(
     (
         re.compile(
             rf"\bstd::{_template}\s*(?:<.*?>)?\([^\)]"
-            rf"|(?<![.:])(?<!->)\b{_template}\s*<.*?>\([^\)]"
+            rf"|(?<!::)(?<!\.)(?<!->)\b{_template}\s*<.*?>\([^\)]"
         ),
         _template,
         "<algorithm>",
