@@ -157,7 +157,14 @@ class DefCheckBase(TemporaryFolderClassSetup):
         cmd = BASE_CMD + self.get_extra_command_args(rel_cwd)
         cwd = os.path.join(self._root, rel_cwd)
         # command to reproduce, do not forget first two lines have special meaning
-        print(f"\ncd {shlex.quote(cwd)} && {shlex.join(cmd)} {args} 2> <filename>")
+        if os.name == "nt":
+            # cmd.exe needs double quotes and /d when switching drives.
+            change_dir = f'cd /d "{cwd}"'
+            command = " ".join(f'"{arg}"' for arg in cmd)
+        else:
+            change_dir = f"cd {shlex.quote(cwd)}"
+            command = shlex.join(cmd)
+        print(f"\n{change_dir} && {command} {args} 2> <filename>")
         (status, out, err) = run_shell_command(cmd, args, cwd)
         assert expected_status == status, f"bad command status {status}"
         prefix = f"Failed check in {cwd} comparing to {definition_file} for command: {cmd}"
