@@ -5,6 +5,7 @@ Changelog
 TBA
 ===
 
+* Treat deprecation warnings from ``cpplint`` as errors in pytest. (#445)
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
