@@ -1318,7 +1318,7 @@ class _IncludeState:
         # include list.
         if directive in ("if", "ifdef", "ifndef"):
             self.include_list.append([])
-        elif directive in ("else", "elif"):
+        elif directive in ("else", "elif", "elifdef", "elifndef"):
             self.include_list[-1] = []
 
     def SetLastHeader(self, header_path):
@@ -6094,7 +6094,7 @@ def CheckLanguage(
 
     # Reset include state across preprocessor directives.  This is meant
     # to silence warnings for conditional includes.
-    match = re.match(r"^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b", line)
+    match = re.match(r"^\s*#\s*(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)\b", line)
     if match:
         include_state.ResetSection(match.group(1))
 
