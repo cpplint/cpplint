@@ -1281,6 +1281,14 @@ class TestCpplint(CpplintTestBase):
             "Add #include <algorithm> for min  [build/include_what_you_use] [4]",
         )
         self.TestIncludeWhatYouUse("int max(0), copy(max), min();", "")
+        self.TestIncludeWhatYouUse("int n = mylib::min<int>(a, b);", "")
+        self.TestIncludeWhatYouUse("int n = mystd::max(a, b);", "")
+        self.TestIncludeWhatYouUse("buffer.copy<char>(dest);", "")
+        self.TestIncludeWhatYouUse("buffer->copy<char>(dest);", "")
+        self.TestIncludeWhatYouUse(
+            "int n = mylib::min<int>(a, b) + std::min<int>(c, d);",
+            "Add #include <algorithm> for min  [build/include_what_you_use] [4]",
+        )
         self.TestIncludeWhatYouUse(
             'cout << "hello world" << endl;',
             "Add #include <iostream> for cout  [build/include_what_you_use] [4]",
