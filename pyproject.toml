@@ -202,6 +202,7 @@ expand_tables = [ "tool.pylint" ]
 
 [tool.pytest]
 addopts = [ "--color=yes", "--cov-fail-under=95", "--cov=cpplint" ]
+filterwarnings = [ "error::DeprecationWarning:cpplint$" ]
 python_files = [ "*test.py" ]
 required_plugins = [ "pytest-cov", "pytest-timeout" ]
 testpaths = [ "." ]

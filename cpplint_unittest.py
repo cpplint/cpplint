@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 
 import pytest
 
@@ -7427,6 +7428,18 @@ def run_around_tests(pytestconfig: pytest.Config):
 def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
+
+
+def test_cpplint_deprecations_are_errors():
+    """Catch deprecations attributed to cpplint before a Python upgrade breaks it."""
+    with pytest.raises(DeprecationWarning, match="deprecated call"):
+        warnings.warn_explicit(
+            "deprecated call",
+            DeprecationWarning,
+            filename=cpplint.__file__,
+            lineno=1,
+            module=cpplint.__name__,
+        )
 
 
 def test_is_parent_or_same_uses_complete_path_components(tmp_path):
