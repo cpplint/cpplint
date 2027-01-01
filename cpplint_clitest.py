@@ -271,6 +271,18 @@ def test_third_party_headers_config(tmp_path):
     assert b"build/include_subdir" in err
 
 
+def test_github_output_without_include_line(tmp_path):
+    (tmp_path / "sample.h").touch()
+    (tmp_path / "sample.cc").write_text("// Copyright 2026 cpplint\nint x;\n")
+    status, out, err = run_shell_command(BASE_CMD, "--output=github sample.cc", cwd=str(tmp_path))
+
+    assert status == 1
+    assert err == b""
+    assert out.startswith(b"::warning file=sample.cc,title=cpplint::")
+    assert b"should include its header file" in out
+    assert b"[build/include]" in out
+
+
 def test_github_output(tmp_path):
     cpp = tmp_path / "test.cpp"
     cpp.write_text("// Copyright 2026 cpplint\nint main() {\n  return 0; \n}\n")

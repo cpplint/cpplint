@@ -1923,7 +1923,7 @@ def Error(filename, linenum, category, confidence, message):
             )
         elif _cpplint_state.output_format == "github":
             properties = f"file={_EscapeGithubCommandProperty(filename)}"
-            if linenum > 0:
+            if linenum is not None and linenum > 0:
                 properties += f",line={linenum}"
             properties += ",title=cpplint"
             data = _EscapeGithubCommandData(f"{message}  [{category}] [{confidence}]")
