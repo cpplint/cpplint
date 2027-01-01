@@ -32,6 +32,7 @@
 
 import glob
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -42,19 +43,19 @@ from testfixtures import compare  # type: ignore[import-untyped]
 
 import cpplint  # noqa: F401
 
-BASE_CMD = sys.executable + " " + os.path.abspath("./cpplint.py ")
+BASE_CMD = (sys.executable, os.path.abspath("cpplint.py"))
 
 
-def run_shell_command(cmd: str, args: str, cwd: str = ".") -> tuple[int, bytes, bytes]:
+def run_shell_command(cmd: tuple[str, ...], args: str, cwd: str = ".") -> tuple[int, bytes, bytes]:
     """Executes a command
 
     Args:
-        cmd: A string to execute.
+        cmd: The executable and fixed arguments, including any paths with spaces.
         args: A string with arguments to the command.
         cwd: from which folder to run.
     """
-    cmd, args = cmd.split(), args.replace('"', "").split()  # type: ignore[assignment]
-    proc = subprocess.run(cmd + args, cwd=cwd, capture_output=True, check=False)
+    arguments = args.replace('"', "").split()
+    proc = subprocess.run([*cmd, *arguments], cwd=cwd, capture_output=True, check=False)
     out, err = proc.stdout, proc.stderr
 
     # Make output system-agnostic, aka support Windows
@@ -63,7 +64,7 @@ def run_shell_command(cmd: str, args: str, cwd: str = ".") -> tuple[int, bytes, 
         # We currently only support the last arguments as the input name
         # to prevent accidentally replacing sed tests.
         # Fixing would likely need coding an internal "replace slashes" option for cpplint itself.
-        win_path = (os.path.dirname(args[-1]) + "\\").encode()
+        win_path = (os.path.dirname(arguments[-1]) + "\\").encode()
         good_path = win_path.replace(b"\\", b"/")
         out, err = out.replace(win_path, good_path), err.replace(win_path, good_path)
     if os.linesep == "\r\n":
@@ -84,7 +85,8 @@ class TemporaryFolderClassSetup:
     @pytest.fixture(autouse=True, scope="class")
     @classmethod
     def set_up_temp_root(cls, request, tmp_path_factory) -> str:
-        root = os.fspath(tmp_path_factory.mktemp(request.cls.__name__))
+        # Exercise repository paths containing spaces even on CI runners.
+        root = os.fspath(tmp_path_factory.mktemp(f"{request.cls.__name__} samples"))
         request.cls._root = root
         return root
 
@@ -114,7 +116,7 @@ class DefCheckBase(TemporaryFolderClassSetup):
 
     def get_extra_command_args(self, cwd):
         """Override in subclass to add arguments to command"""
-        return ""
+        return ()
 
     def check_all_in_folder(self, folder_name, expected_defs):
         # uncomment to show complete diff
@@ -155,7 +157,14 @@ class DefCheckBase(TemporaryFolderClassSetup):
         cmd = BASE_CMD + self.get_extra_command_args(rel_cwd)
         cwd = os.path.join(self._root, rel_cwd)
         # command to reproduce, do not forget first two lines have special meaning
-        print("\ncd " + cwd + " && " + cmd + " " + args + " 2> <filename>")
+        if os.name == "nt":
+            # cmd.exe needs double quotes and /d when switching drives.
+            change_dir = f'cd /d "{cwd}"'
+            command = " ".join(f'"{arg}"' for arg in cmd)
+        else:
+            change_dir = f"cd {shlex.quote(cwd)}"
+            command = shlex.join(cmd)
+        print(f"\n{change_dir} && {command} {args} 2> <filename>")
         (status, out, err) = run_shell_command(cmd, args, cwd)
         assert expected_status == status, f"bad command status {status}"
         prefix = f"Failed check in {cwd} comparing to {definition_file} for command: {cmd}"
@@ -167,7 +176,7 @@ class TestNoRepoSignature(DefCheckBase):
     """runs in a temporary folder (under /tmp in linux) without any .git/.hg/.svn file"""
 
     def get_extra_command_args(self, cwd):
-        return f" --repository {self._root} "
+        return ("--repository", self._root)
 
     @pytest.mark.parametrize(
         ("folder", "case"),
