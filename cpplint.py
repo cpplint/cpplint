@@ -7654,7 +7654,12 @@ def ProcessConfigOverrides(filename):
                         # file's "exclude_files" filter is meant to be checked against "bar"
                         # and not "baz" nor "bar/baz.cc".
                         if base_name:
-                            pattern = re.compile(val)
+                            try:
+                                pattern = re.compile(val)
+                            except re.error as exc:
+                                PrintUsage(
+                                    f"Invalid exclude_files pattern {val!r} in {cfg_file}: {exc}"
+                                )
                             if pattern.match(base_name):
                                 if _cpplint_state.quiet:
                                     # Suppress "Ignoring file" warning when using --quiet.

@@ -271,6 +271,18 @@ def test_third_party_headers_config(tmp_path):
     assert b"build/include_subdir" in err
 
 
+def test_invalid_exclude_files(tmp_path):
+    (tmp_path / "sample.cc").touch()
+    (tmp_path / "CPPLINT.cfg").write_text("exclude_files=[\n")
+
+    status, _, err = run_shell_command(BASE_CMD, "sample.cc", cwd=str(tmp_path))
+
+    assert status != 0
+    assert b"Invalid exclude_files pattern '[' in " in err
+    assert b"CPPLINT.cfg:" in err
+    assert b"Traceback" not in err
+
+
 def test_github_output(tmp_path):
     cpp = tmp_path / "test.cpp"
     cpp.write_text("// Copyright 2026 cpplint\nint main() {\n  return 0; \n}\n")
