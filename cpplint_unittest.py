@@ -1191,6 +1191,10 @@ class TestCpplint(CpplintTestBase):
 
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
+            "#ifdef A\n#include <vector>\nstd::vector<int> v;\n#elifdef B\n#endif\n",
+            "",
+        )
+        self.TestIncludeWhatYouUse(
             """#include <vector>
            std::vector<int> foo;
         """,
@@ -5251,6 +5255,10 @@ func2();""",
                 '#include "path/duplicate.h"',
                 "#ifdef MACRO",
                 '#include "path/unique.h"',
+                "#elifdef OTHER",
+                '#include "path/unique.h"',
+                "#elifndef FALLBACK",
+                '#include "path/unique.h"',
                 "#else",
                 '#include "path/unique.h"',
                 "#endif",
@@ -5733,6 +5741,15 @@ func2();""",
             error_collector = ErrorCollector(self.assertTrue)
             cpplint.ProcessFileData(
                 "test/foo.cc", "cc", [r'#include "test/foo.h"', ""], error_collector
+            )
+            assert error_collector.Results().count(foo_header_error) == 0
+
+            error_collector = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData(
+                "test/foo.cc",
+                "cc",
+                ["#if A", '#include "test/foo.h"', "#elifndef B", "#endif", ""],
+                error_collector,
             )
             assert error_collector.Results().count(foo_header_error) == 0
 
