@@ -7045,7 +7045,10 @@ _re_pattern_headers_maybe_templates.append(
 # Otherwise, causes false positives with direct initialization. ('int max(0);')
 _re_pattern_headers_maybe_templates.extend(
     (
-        re.compile(rf"std\b::\b{_template}\s*\([^\)]|\b{_template}\s*<.*?>\([^\)]"),
+        re.compile(
+            rf"\bstd::{_template}\s*(?:<.*?>)?\([^\)]"
+            rf"|(?:(?<![\w:>])::|(?<!::)(?<!\.)(?<!->))\b{_template}\s*<.*?>\([^\)]"
+        ),
         _template,
         "<algorithm>",
     )
