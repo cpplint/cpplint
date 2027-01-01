@@ -1284,6 +1284,8 @@ class _IncludeState:
 
     def __init__(self):
         self.include_list = [[]]
+        # Keep earlier branches for whole-file checks after ResetSection.
+        self.all_includes = []
         self._section = None
         self._last_header = None
         self.ResetSection("")
@@ -2739,13 +2741,11 @@ def CheckHeaderFileIncluded(filename, include_state, error):
         if not os.path.exists(headerfile):
             continue
         headername = FileInfo(headerfile).RepositoryName()
-        for section_list in include_state.include_list:
-            for f in section_list:
-                include_text = f[0]
-                if headername in include_text or include_text in headername:
-                    return
-                if not first_include:
-                    first_include = f[1]
+        for include_text, linenum in include_state.all_includes:
+            if headername in include_text or include_text in headername:
+                return
+            if not first_include:
+                first_include = linenum
 
         message = f"{fileinfo.RepositoryName()} should include its header file {headername}"
 
@@ -5935,6 +5935,7 @@ def CheckIncludeLine(filename, clean_lines, linenum, include_state, error):
 
         if third_src_header or not _third_party_headers_pattern.match(include):
             include_state.include_list[-1].append((include, linenum))
+            include_state.all_includes.append((include, linenum))
 
             # We want to ensure that headers appear in the right order:
             # 1) for foo.cc, foo.h  (preferred location)
@@ -7191,8 +7192,7 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
                 if prefix.endswith("std::") or not prefix.endswith("::"):
                     required[header] = (linenum, template)
 
-    # Let's flatten the include_state include_list and copy it into a dictionary.
-    include_dict = dict([item for sublist in include_state.include_list for item in sublist])
+    include_dict = dict(include_state.all_includes)
 
     # All the lines have been processed, report the errors found.
     for header in sorted(required, key=required.__getitem__):
