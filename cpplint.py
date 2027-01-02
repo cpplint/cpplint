@@ -2049,6 +2049,14 @@ def CleanseRawStrings(raw_lines):
 # comment markers, raw string openings, and string/character literals.
 _RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"|\'')
 
+# A numeric literal prefix that may end just before a digit separator in
+# its fractional or exponent part: .1 (in .1'2), 1e1 (in 1e1'0), or the
+# significand and exponent of a hexadecimal float (0x1.Ap1 in 0x1.Ap1'0).
+_RE_FLOAT_PREFIX = re.compile(
+    r"[0-9]*\.[0-9]+"
+    r"|([0-9]+(\.[0-9]*)?|\.[0-9]+)[eE][0-9]+"
+    r"|0[xX]([0-9a-fA-F]+(\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)[pP][0-9]+"
+)
 
 def _IsDigitSeparator(line, start):
     """Return True if the single quote at start is a digit separator.
@@ -2071,12 +2079,8 @@ def _IsDigitSeparator(line, start):
     if not token:
         return False
     after = line[start + 1]
-    if token.isdigit():
+    if token.isdigit() or _RE_FLOAT_PREFIX.fullmatch(token):
         return after.isdigit()
-    if token.count(".") == 1:
-        whole, _, frac = token.partition(".")
-        if whole.isdigit() and frac.isdigit():
-            return after.isdigit()
     prefix, rest = token[:2].lower(), token[2:]
     if prefix == "0x" and rest:
         if rest.count(".") == 1:
@@ -2360,6 +2364,7 @@ class CleansedLines:
         # and double quotes are processed in the same loop, otherwise
         # nested quotes wouldn't work.
         collapsed = ""
+        original = elided
         while True:
             # Find the first quote character
             match = re.match(r'^([^\'"]*)([\'"])(.*)$', elided)
@@ -2387,7 +2392,9 @@ class CleansedLines:
                 # correctly as long as there are digits on both sides of the
                 # separator.  So we are fine as long as we don't see something
                 # like "0.'3" (gcc 4.9.0 will not allow this literal).
-                if re.search(r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head):
+                if re.search(
+                    r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head
+                ) or _IsDigitSeparator(original, len(original) - len(tail) - 1):
                     match_literal = re.match(r"^((?:\'?[0-9a-zA-Z_])*)(.*)$", "'" + tail)
                     collapsed += head + match_literal.group(1).replace("'", "")
                     elided = match_literal.group(2)
