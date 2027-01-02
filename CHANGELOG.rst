@@ -5,6 +5,7 @@ Changelog
 TBA
 ===
 
+* Check for missing headers when using ``std::optional`` and ``std::variant``.
 * Added a ``--output=github`` format that emits GitHub Actions warning annotations. (#419)
 * Recognize UTF-8 BOM-prefixed source files when checking their first-line includes. (#158)
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)

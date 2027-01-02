@@ -1189,6 +1189,16 @@ class TestCpplint(CpplintTestBase):
                 == "Add #include <vector> for vector<>  [build/include_what_you_use] [4]"
             )
 
+    def testIncludeWhatYouUseSumTypes(self):
+        for name, args in (("optional", "int"), ("variant", "int, double")):
+            declaration = f"std::{name}<{args}> value;"
+            warning = f"Add #include <{name}> for {name}<>  [build/include_what_you_use] [4]"
+            self.TestIncludeWhatYouUse(declaration, warning)
+            self.TestIncludeWhatYouUse(f"::{declaration}", warning)
+            self.TestIncludeWhatYouUse(f"#include <{name}>\n{declaration}", "")
+            self.TestIncludeWhatYouUse(f"boost::{name}<{args}> value;", "")
+            self.TestIncludeWhatYouUse(f"{name}<{args}> value;", "")
+
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(
             """#include <vector>

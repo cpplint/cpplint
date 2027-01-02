@@ -7064,6 +7064,13 @@ for _header, _templates in _HEADERS_CONTAINING_TEMPLATES:
         for _template in _templates
     )
 
+# Other libraries provide optional and variant too. Only diagnose explicit
+# standard library names, including globally qualified ones.
+_re_pattern_templates.extend(
+    (re.compile(rf"(?<!\w)(?:::)?std::{name}\s*<"), f"{name}<>", f"<{name}>")
+    for name in ("optional", "variant")
+)
+
 _re_pattern_types_or_objs: list[tuple[re.Pattern, object | type, str]] = []
 for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
     _re_pattern_types_or_objs.extend(
