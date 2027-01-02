@@ -7424,6 +7424,23 @@ def run_around_tests(pytestconfig: pytest.Config):
         ErrorCollector(None).VerifyAllCategoriesAreSeen()
 
 
+def test_junit_diagnostics_are_scoped_to_one_run():
+    state = cpplint._CppLintState()
+    state.SetOutputFormat("junit")
+    clean_report = state.FormatJUnitXML()
+    state.PrintError("could not read input")
+    state.AddJUnitFailure("first.cc", 3, "trailing space", "whitespace/end_of_line", 4)
+    report = state.FormatJUnitXML()
+    assert "could not read input" in report
+    assert "first.cc" in report
+
+    state.ResetErrorCounts()
+    assert state.FormatJUnitXML() == clean_report
+    state.AddJUnitFailure("second.cc", 1, "tab", "whitespace/tab", 1)
+    assert "second.cc" in state.FormatJUnitXML()
+    assert "first.cc" not in state.FormatJUnitXML()
+
+
 def test_github_command_escaping():
     assert cpplint._EscapeGithubCommandData("100%\r\n") == "100%25%0D%0A"
     assert cpplint._EscapeGithubCommandProperty("a,b:c") == "a%2Cb%3Ac"
