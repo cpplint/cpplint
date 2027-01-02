@@ -272,7 +272,10 @@ def test_third_party_headers_config(tmp_path):
     assert b"build/include_subdir" in err
 
 
-@pytest.mark.parametrize("pattern", ["[", "a{4294967296}"])
+@pytest.mark.parametrize(
+    "pattern",
+    ["[", "a{4294967296}", "(" * 600, "a{" + "9" * 4400 + "}"],
+)
 def test_invalid_exclude_files(tmp_path, pattern):
     (tmp_path / "sample.cc").touch()
     (tmp_path / "CPPLINT.cfg").write_text(f"exclude_files={pattern}\n")
@@ -286,7 +289,7 @@ def test_invalid_exclude_files(tmp_path, pattern):
     assert len(err.splitlines()) == 1
 
 
-@pytest.mark.parametrize("pattern", ["[", "(?\x01)"])
+@pytest.mark.parametrize("pattern", ["[", "(?\x01)", "(" * 600, "a{" + "9" * 4400 + "}"])
 def test_invalid_exclude_files_keeps_linting_siblings(tmp_path, pattern):
     bad = tmp_path / "bad"
     bad.mkdir()
