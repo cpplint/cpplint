@@ -1512,9 +1512,11 @@ class _CppLintState:
         self.filters = self._filters_backup[:]
 
     def ResetErrorCounts(self):
-        """Sets the module's error statistic back to zero."""
+        """Start a new run with empty counts and no buffered diagnostics."""
         self.error_count = 0
         self.errors_by_category = {}
+        self._junit_errors.clear()
+        self._junit_failures.clear()
 
     def IncrementErrorCount(self, category):
         """Bumps the module's error statistic."""
