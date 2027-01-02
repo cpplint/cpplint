@@ -903,6 +903,9 @@ class TestCpplint(CpplintTestBase):
         self.TestLint("void F(int (Class::member)(int*));", "")
         self.TestLint("void F(int (Class::member)(int), int param);", "")
         self.TestLint("void F(int (Class::member)(int*), int param);", "")
+        self.TestLint("void (*execute_)(operation_base*) noexcept;", "")
+        self.TestLint("void (*execute_)(operation_base*) noexcept(true);", "")
+        self.TestLint("void Execute(operation_base*) noexcept;", "")
         self.TestLint("X Class::operator++(int)", "")
         self.TestLint("X Class::operator--(int)", "")
 
