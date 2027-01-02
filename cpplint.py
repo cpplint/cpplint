@@ -6818,8 +6818,18 @@ def CheckCStyleCast(filename, clean_lines, linenum, cast_type, pattern, error):
     # A single unnamed argument for a function tends to look like old style cast.
     # If we see those, don't issue warnings for deprecated casts.
     remainder = line[match.end(0) :]
-    if re.match(r"^\s*(?:;|const\b|throw\b|noexcept\b|final\b|override\b|[=>{),]|->)", remainder):
+    if re.match(r"^\s*(?:;|const\b|throw\b|final\b|override\b|[=>{),]|->)", remainder):
         return False
+    if re.match(r"^\s*noexcept\b", remainder):
+        if not re.match(r"^\s*noexcept\s*\(", remainder):
+            return False
+        if re.search(
+            r"(?:\)|\b(?!return\b|case\b|throw\b|co_return\b|co_yield\b|else\b)[A-Za-z_]\w*|>)\s*$",
+            context,
+        ) and not re.search(
+            r"\b(?:if|while|for|switch)\s*\([^()]*\)\s*$", line[0 : match.start(1) - 1]
+        ):
+            return False
 
     # At this point, all that should be left is actual casts.
     error(
