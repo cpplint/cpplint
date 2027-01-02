@@ -1198,6 +1198,9 @@ class TestCpplint(CpplintTestBase):
             self.TestIncludeWhatYouUse(f"#include <{name}>\n{declaration}", "")
             self.TestIncludeWhatYouUse(f"my::{declaration}", "")
             self.TestIncludeWhatYouUse(f"my:: {declaration}", "")
+            self.TestIncludeWhatYouUse(f"my ::{declaration}", "")
+            self.TestIncludeWhatYouUse(f"my :: {declaration}", "")
+            self.TestIncludeWhatYouUse(f"const ::{declaration}", warning)
             self.TestIncludeWhatYouUse(
                 f"void f(my::{name}<int> a, std::{name}<{args}> b);", warning
             )
