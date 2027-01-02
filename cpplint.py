@@ -7656,7 +7656,7 @@ def ProcessConfigOverrides(filename):
                         if base_name:
                             try:
                                 pattern = re.compile(val)
-                            except re.error as exc:
+                            except (re.error, OverflowError) as exc:
                                 _cpplint_state.IncrementErrorCount("config")
                                 _cpplint_state.PrintError(
                                     f"Invalid exclude_files pattern {val!r} in {cfg_file}: {exc}\n"

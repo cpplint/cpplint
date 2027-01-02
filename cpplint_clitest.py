@@ -272,14 +272,15 @@ def test_third_party_headers_config(tmp_path):
     assert b"build/include_subdir" in err
 
 
-def test_invalid_exclude_files(tmp_path):
+@pytest.mark.parametrize("pattern", ["[", "a{4294967296}"])
+def test_invalid_exclude_files(tmp_path, pattern):
     (tmp_path / "sample.cc").touch()
-    (tmp_path / "CPPLINT.cfg").write_text("exclude_files=[\n")
+    (tmp_path / "CPPLINT.cfg").write_text(f"exclude_files={pattern}\n")
 
     status, _, err = run_shell_command(BASE_CMD, "sample.cc", cwd=str(tmp_path))
 
     assert status != 0
-    assert b"Invalid exclude_files pattern '[' in " in err
+    assert f"Invalid exclude_files pattern {pattern!r} in ".encode() in err
     assert b"CPPLINT.cfg:" in err
     assert b"Traceback" not in err
     assert len(err.splitlines()) == 1
