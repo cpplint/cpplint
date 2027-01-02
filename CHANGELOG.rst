@@ -10,6 +10,7 @@ TBA
 * Added the standard short ``-v`` option as an alias for ``--verbose`` and ``--v``. (#331)
 * Use path-aware prefix checks instead of deprecated os.path.commonprefix(). (#445)
 * Fixed a whitespace/newline false positive for control conditions containing lambdas. (#410)
+* Preserve an explicit standard input argument (``-``) with ``--recursive``.
 * We now error on relative include paths (``./``, ``../``). (#432)
    * This makes ``#include "./foo.h"`` produce two separate errors: that foo.cpp should include foo.h and that relative paths are not allowed.
 

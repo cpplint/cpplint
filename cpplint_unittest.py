@@ -4969,6 +4969,15 @@ func2();""",
             os.chdir(working_dir)
             shutil.rmtree(temp_dir)
 
+    def testRecursiveStdin(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(cpplint, "_excludes", None)
+        (tmp_path / "one.cpp").touch()
+        (tmp_path / "-").touch()
+        assert cpplint.ParseArguments(["--recursive", "."]) == ["one.cpp"]
+        assert cpplint.ParseArguments(["--recursive", "-", "."]) == ["-", "one.cpp"]
+        assert cpplint.ParseArguments(["--recursive", "-"]) == ["-"]
+
     def testRecursiveExcludeInvalidFileExtension(self):
         working_dir = os.getcwd()
         temp_dir = os.path.realpath(tempfile.mkdtemp())
