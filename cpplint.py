@@ -7064,6 +7064,11 @@ for _header, _templates in _HEADERS_CONTAINING_TEMPLATES:
         for _template in _templates
     )
 
+# Boost and user code also provide these types. Require a standard namespace
+# qualifier, but allow argument deduction (e.g. std::optional value{42}).
+_RE_PATTERN_SUM_TYPES = re.compile(r"\bstd\s*::\s*(optional|variant)\b")
+_RE_PATTERN_QUALIFIER = re.compile(r"\b(\w+)\s*::\s*$")
+
 _re_pattern_types_or_objs: list[tuple[re.Pattern, object | type, str]] = []
 for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
     _re_pattern_types_or_objs.extend(
@@ -7161,6 +7166,38 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         line = clean_lines.elided[linenum]
         if not line or line[0] == "#":
             continue
+
+        for match in _RE_PATTERN_SUM_TYPES.finditer(line):
+            # Distinguish a nested namespace (my ::std) from a global
+            # qualifier after a keyword (const ::std), regardless of spaces.
+            qualifier = _RE_PATTERN_QUALIFIER.search(line, 0, match.start())
+            if qualifier and qualifier.group(1) not in (
+                "const",
+                "volatile",
+                "constexpr",
+                "static",
+                "extern",
+                "inline",
+                "thread_local",
+                "virtual",
+                "operator",
+                "friend",
+                "mutable",
+                "constinit",
+                "consteval",
+                "explicit",
+                "co_return",
+                "co_yield",
+                "return",
+                "new",
+                "using",
+                "typename",
+                "typedef",
+                "throw",
+            ):
+                continue
+            name = match.group(1)
+            required[f"<{name}>"] = (linenum, f"{name}<>")
 
         _re_patterns = []
         _re_patterns.extend(_re_pattern_types_or_objs)
