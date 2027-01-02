@@ -1196,8 +1196,18 @@ class TestCpplint(CpplintTestBase):
             self.TestIncludeWhatYouUse(declaration, warning)
             self.TestIncludeWhatYouUse(f"::{declaration}", warning)
             self.TestIncludeWhatYouUse(f"#include <{name}>\n{declaration}", "")
+            self.TestIncludeWhatYouUse(f"my::{declaration}", "")
+            self.TestIncludeWhatYouUse(f"my:: {declaration}", "")
+            self.TestIncludeWhatYouUse(
+                f"void f(my::{name}<int> a, std::{name}<{args}> b);", warning
+            )
             self.TestIncludeWhatYouUse(f"boost::{name}<{args}> value;", "")
             self.TestIncludeWhatYouUse(f"{name}<{args}> value;", "")
+
+        self.TestIncludeWhatYouUse(
+            "std::optional value{42};",
+            "Add #include <optional> for optional<>  [build/include_what_you_use] [4]",
+        )
 
     def testIncludeWhatYouUse(self):
         self.TestIncludeWhatYouUse(

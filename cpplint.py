@@ -7064,12 +7064,9 @@ for _header, _templates in _HEADERS_CONTAINING_TEMPLATES:
         for _template in _templates
     )
 
-# Other libraries provide optional and variant too. Only diagnose explicit
-# standard library names, including globally qualified ones.
-_re_pattern_templates.extend(
-    (re.compile(rf"(?<!\w)(?:::)?std::{name}\s*<"), f"{name}<>", f"<{name}>")
-    for name in ("optional", "variant")
-)
+# Boost and user code also provide these types. Require a standard namespace
+# qualifier, but allow argument deduction (e.g. std::optional value{42}).
+_RE_PATTERN_SUM_TYPES = re.compile(r"(?<![\w:])(?:::\s*)?std\s*::\s*(optional|variant)\b")
 
 _re_pattern_types_or_objs: list[tuple[re.Pattern, object | type, str]] = []
 for _header, _types_or_objs in _HEADERS_TYPES_OR_OBJS:
@@ -7168,6 +7165,11 @@ def CheckForIncludeWhatYouUse(filename, clean_lines, include_state, error, io=co
         line = clean_lines.elided[linenum]
         if not line or line[0] == "#":
             continue
+
+        for match in _RE_PATTERN_SUM_TYPES.finditer(line):
+            if not line[: match.start()].rstrip().endswith("::"):
+                name = match.group(1)
+                required[f"<{name}>"] = (linenum, f"{name}<>")
 
         _re_patterns = []
         _re_patterns.extend(_re_pattern_types_or_objs)
