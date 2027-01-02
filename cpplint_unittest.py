@@ -3142,6 +3142,12 @@ class TestCpplint(CpplintTestBase):
         )
 
         self.TestLint("file_tocs_[i] = (FileToc) {a, b, c};", "")
+        self.TestLint("struct mount_attr *attr = &(struct mount_attr){};", "")
+        self.TestLint("return &(struct mount_attr){};", "")
+        self.TestLint(
+            "void operator&(int x) {};",
+            "You don't need a ; after a }  [readability/braces] [4]",
+        )
         self.TestMultiLineLint("class X : public Y,\npublic Z {};", "")
         self.TestMultiLineLint(
             "template<typename T>\nconcept Addable = requires(T x) { x + x; };", ""
