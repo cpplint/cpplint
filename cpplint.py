@@ -2058,6 +2058,7 @@ _RE_FLOAT_PREFIX = re.compile(
     r"|0[xX]([0-9a-fA-F]+(\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)[pP][0-9]+"
 )
 
+
 def _IsDigitSeparator(line, start):
     """Return True if the single quote at start is a digit separator.
 
@@ -2392,9 +2393,9 @@ class CleansedLines:
                 # correctly as long as there are digits on both sides of the
                 # separator.  So we are fine as long as we don't see something
                 # like "0.'3" (gcc 4.9.0 will not allow this literal).
-                if re.search(
-                    r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head
-                ) or _IsDigitSeparator(original, len(original) - len(tail) - 1):
+                if re.search(r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head) or _IsDigitSeparator(
+                    original, len(original) - len(tail) - 1
+                ):
                     match_literal = re.match(r"^((?:\'?[0-9a-zA-Z_])*)(.*)$", "'" + tail)
                     collapsed += head + match_literal.group(1).replace("'", "")
                     elided = match_literal.group(2)
