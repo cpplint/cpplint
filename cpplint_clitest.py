@@ -309,6 +309,38 @@ def test_invalid_exclude_files_keeps_linting_siblings(tmp_path, pattern):
     assert suite.get("failures") == "1"
 
 
+def test_invalid_exclude_files_escapes_config_path_for_junit(tmp_path):
+    bad = tmp_path / "bad\ufffe"
+    bad.mkdir()
+    (bad / "CPPLINT.cfg").write_text("exclude_files=[\n")
+    (bad / "skip.cc").touch()
+
+    state = cpplint._cpplint_state
+    old_format = state.output_format
+    old_errors = state._junit_errors
+    old_failures = state._junit_failures
+    old_error_count = state.error_count
+    old_errors_by_category = state.errors_by_category.copy()
+    try:
+        state.SetOutputFormat("junit")
+        state._junit_errors = []
+        state._junit_failures = []
+
+        assert not cpplint.ProcessConfigOverrides(str(bad / "skip.cc"))
+        xml_text = state.FormatJUnitXML()
+    finally:
+        state.SetOutputFormat(old_format)
+        state._junit_errors = old_errors
+        state._junit_failures = old_failures
+        state.error_count = old_error_count
+        state.errors_by_category = old_errors_by_category
+
+    suite = ET.fromstring(xml_text)
+    error_text = suite.findtext("testcase/error", "")
+    assert "Invalid exclude_files pattern" in error_text
+    assert "\\ufffe" in error_text
+
+
 def test_github_output(tmp_path):
     cpp = tmp_path / "test.cpp"
     cpp.write_text("// Copyright 2026 cpplint\nint main() {\n  return 0; \n}\n")

@@ -7609,6 +7609,11 @@ def ProcessFileData(filename, file_extension, lines, error, extra_check_function
     CheckForNewlineAtEOF(filename, lines, error)
 
 
+def _EscapeNonPrintable(text):
+    """Replaces non-printable characters with printable escape sequences."""
+    return "".join(ch if ch.isprintable() else repr(ch)[1:-1] for ch in text)
+
+
 def ProcessConfigOverrides(filename):
     """Loads the configuration files and processes the config overrides.
 
@@ -7665,7 +7670,7 @@ def ProcessConfigOverrides(filename):
                                 _cpplint_state.IncrementErrorCount("config")
                                 _cpplint_state.PrintError(
                                     f"Invalid exclude_files pattern {val!r} in "
-                                    f"{cfg_file}: {exc!r}\n"
+                                    f"{_EscapeNonPrintable(cfg_file)}: {exc!r}\n"
                                 )
                                 return False
                             if pattern.match(base_name):
