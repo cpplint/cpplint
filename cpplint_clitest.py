@@ -286,10 +286,11 @@ def test_invalid_exclude_files(tmp_path, pattern):
     assert len(err.splitlines()) == 1
 
 
-def test_invalid_exclude_files_keeps_linting_siblings(tmp_path):
+@pytest.mark.parametrize("pattern", ["[", "(?\x01)"])
+def test_invalid_exclude_files_keeps_linting_siblings(tmp_path, pattern):
     bad = tmp_path / "bad"
     bad.mkdir()
-    (bad / "CPPLINT.cfg").write_text("exclude_files=[\n")
+    (bad / "CPPLINT.cfg").write_text(f"exclude_files={pattern}\n")
     (bad / "skip.cc").touch()
     (tmp_path / "check.cc").touch()
 
