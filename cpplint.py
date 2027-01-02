@@ -206,7 +206,7 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
       Search for files to lint recursively. Each directory given in the list
       of files to be linted is replaced by all files that descend from that
       directory. Files with extensions not in the valid extensions list are
-      excluded.
+      excluded. An explicit - still reads standard input.
 
     exclude=path
       Exclude the given path from the list of files to be linted. Relative
@@ -7972,7 +7972,7 @@ def _ExpandDirectories(filenames):
     """
     expanded = set()
     for filename in filenames:
-        if not os.path.isdir(filename):
+        if filename == "-" or not os.path.isdir(filename):
             expanded.add(filename)
             continue
 
@@ -7980,10 +7980,14 @@ def _ExpandDirectories(filenames):
             for loopfile in files:
                 fullname = os.path.join(root, loopfile)
                 fullname = fullname.removeprefix("." + os.path.sep)
-                expanded.add(fullname)
+                # Only an explicit "-" argument should read standard input.
+                if fullname != "-":
+                    expanded.add(fullname)
 
     return [
-        filename for filename in expanded if os.path.splitext(filename)[1][1:] in GetAllExtensions()
+        filename
+        for filename in expanded
+        if filename == "-" or os.path.splitext(filename)[1][1:] in GetAllExtensions()
     ]
 
 
