@@ -220,7 +220,7 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
         --exclude=src/*.cc --exclude=test/*.cc
 
     extensions=extension,extension,...
-      The allowed file extensions that cpplint will check
+      The allowed file extensions that cpplint will check. Leading dots are optional.
 
       Examples:
         --extensions=%s
@@ -239,7 +239,7 @@ Syntax: cpplint.py [--verbose=#|-v#] [--output=emacs|eclipse|vs7|github|junit|se
 
     headers=x,y,...
       The header extensions that cpplint will treat as .h in checks. Values are
-      automatically added to --extensions list.
+      automatically added to --extensions list. Leading dots are optional.
      (by default, only files with extensions %s will be assumed to be headers)
     third_party_headers=pattern
       Regex for identifying third-party headers to exclude from include checks.
@@ -1059,12 +1059,14 @@ class ErrorSuppressions:
 _error_suppressions = ErrorSuppressions()
 
 
+def _ParseExtensions(val):
+    """Normalize extension lists to match FileInfo.Extension without the dot."""
+    return {ext.strip().removeprefix(".") for ext in val.split(",")}
+
+
 def ProcessHppHeadersOption(val):
     global _hpp_headers
-    try:
-        _hpp_headers = {ext.strip() for ext in val.split(",")}
-    except ValueError:
-        PrintUsage("Header extensions must be comma separated list.")
+    _hpp_headers = _ParseExtensions(val)
 
 
 def ProcessIncludeOrderOption(val):
@@ -1106,15 +1108,7 @@ def GetAllExtensions():
 
 def ProcessExtensionsOption(val):
     global _valid_extensions
-    try:
-        extensions = [ext.strip() for ext in val.split(",")]
-        _valid_extensions = set(extensions)
-    except ValueError:
-        PrintUsage(
-            "Extensions should be a comma-separated list of values;"
-            "for example: extensions=hpp,cpp\n"
-            f'This could not be parsed: "{val}"'
-        )
+    _valid_extensions = _ParseExtensions(val)
 
 
 def GetNonHeaderExtensions():
