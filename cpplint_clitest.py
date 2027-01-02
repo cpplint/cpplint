@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import xml.etree.ElementTree as ET
 
 import pytest
 from testfixtures import compare  # type: ignore[import-untyped]
@@ -281,6 +282,26 @@ def test_invalid_exclude_files(tmp_path):
     assert b"Invalid exclude_files pattern '[' in " in err
     assert b"CPPLINT.cfg:" in err
     assert b"Traceback" not in err
+    assert len(err.splitlines()) == 1
+
+
+def test_invalid_exclude_files_keeps_linting_siblings(tmp_path):
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    (bad / "CPPLINT.cfg").write_text("exclude_files=[\n")
+    (bad / "skip.cc").touch()
+    (tmp_path / "check.cc").touch()
+
+    status, _, err = run_shell_command(
+        BASE_CMD, "--output=junit bad/skip.cc check.cc", cwd=str(tmp_path)
+    )
+
+    assert status != 0
+    suite = ET.fromstring(err)
+    assert suite.get("errors") == "1"
+    assert "Invalid exclude_files pattern" in suite.findtext("testcase/error", "")
+    assert suite.find("testcase[@name='check.cc']/failure") is not None
+    assert suite.get("failures") == "1"
 
 
 def test_github_output(tmp_path):

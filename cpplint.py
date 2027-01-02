@@ -7657,9 +7657,11 @@ def ProcessConfigOverrides(filename):
                             try:
                                 pattern = re.compile(val)
                             except re.error as exc:
-                                PrintUsage(
-                                    f"Invalid exclude_files pattern {val!r} in {cfg_file}: {exc}"
+                                _cpplint_state.IncrementErrorCount("config")
+                                _cpplint_state.PrintError(
+                                    f"Invalid exclude_files pattern {val!r} in {cfg_file}: {exc}\n"
                                 )
+                                return False
                             if pattern.match(base_name):
                                 if _cpplint_state.quiet:
                                     # Suppress "Ignoring file" warning when using --quiet.
