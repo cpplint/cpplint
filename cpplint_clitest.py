@@ -31,6 +31,7 @@
 """Command Line interface integration test for cpplint.py."""
 
 import glob
+import io
 import os
 import shutil
 import subprocess
@@ -309,11 +310,20 @@ def test_invalid_exclude_files_keeps_linting_siblings(tmp_path, pattern):
     assert suite.get("failures") == "1"
 
 
-def test_invalid_exclude_files_escapes_config_path_for_junit(tmp_path):
+def test_invalid_exclude_files_escapes_config_path_for_junit(tmp_path, monkeypatch):
     bad = tmp_path / "bad\ufffe"
-    bad.mkdir()
-    (bad / "CPPLINT.cfg").write_text("exclude_files=[\n")
-    (bad / "skip.cc").touch()
+    cfg_file = str(bad / "CPPLINT.cfg")
+    real_isfile = os.path.isfile
+
+    def fake_isfile(path):
+        return str(path) == cfg_file or real_isfile(path)
+
+    def fake_open(path, *args, **kwargs):
+        assert str(path) == cfg_file
+        return io.StringIO("exclude_files=[\n")
+
+    monkeypatch.setattr(cpplint.os.path, "isfile", fake_isfile)
+    monkeypatch.setattr(cpplint, "open", fake_open, raising=False)
 
     state = cpplint._cpplint_state
     old_format = state.output_format
