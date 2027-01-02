@@ -4832,6 +4832,13 @@ func2();""",
             "int a = 5;\t\t// set a to 5", "Tab found; better to use spaces  [whitespace/tab] [1]"
         )
 
+    def testInvalidIntegerOptions(self):
+        for arg in ("--v=f", "--verbose=", "-vbad"):
+            with pytest.raises(SystemExit, match="FATAL ERROR: Verbosity must be an integer"):
+                cpplint.ParseArguments([arg, "foo.cc"])
+        with pytest.raises(SystemExit, match="FATAL ERROR: Line length must be digits"):
+            cpplint.ParseArguments(["--linelength=bad", "foo.cc"])
+
     def testParseArguments(self):
         old_output_format = cpplint._cpplint_state.output_format
         old_verbose_level = cpplint._cpplint_state.verbose_level
@@ -4876,10 +4883,6 @@ func2();""",
             assert cpplint._cpplint_state.verbose_level == 3
             assert cpplint.ParseArguments(["--verbose=5", "foo.cpp"]) == ["foo.cpp"]
             assert cpplint._cpplint_state.verbose_level == 5
-            with pytest.raises(
-                ValueError, match=re.escape("invalid literal for int() with base 10: 'f'")
-            ):
-                cpplint.ParseArguments(["--v=f", "foo.cc"])
 
             assert cpplint.ParseArguments(["--output=emacs", "foo.cc"]) == ["foo.cc"]
             assert cpplint._cpplint_state.output_format == "emacs"

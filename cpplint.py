@@ -7799,6 +7799,14 @@ def PrintCategories():
     sys.exit(0)
 
 
+def _ParseIntegerOption(value, message):
+    """Parse an integer option or report a command-line usage error."""
+    try:
+        return int(value)
+    except ValueError:
+        return PrintUsage(message)
+
+
 def ParseArguments(args):
     """Parses the command line arguments.
 
@@ -7868,7 +7876,7 @@ def ParseArguments(args):
         elif opt == "--quiet":
             quiet = True
         elif opt in {"-v", "--verbose", "--v"}:
-            verbosity = int(val)
+            verbosity = _ParseIntegerOption(val, "Verbosity must be an integer.")
         elif opt == "--filter":
             filters = val
             if not filters:
@@ -7885,10 +7893,7 @@ def ParseArguments(args):
             _repository = val
         elif opt == "--linelength":
             global _line_length
-            try:
-                _line_length = int(val)
-            except ValueError:
-                PrintUsage("Line length must be digits.")
+            _line_length = _ParseIntegerOption(val, "Line length must be digits.")
         elif opt == "--exclude":
             global _excludes
             if not _excludes:
