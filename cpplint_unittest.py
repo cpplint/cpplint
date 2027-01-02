@@ -1201,6 +1201,9 @@ class TestCpplint(CpplintTestBase):
             self.TestIncludeWhatYouUse(f"my ::{declaration}", "")
             self.TestIncludeWhatYouUse(f"my :: {declaration}", "")
             self.TestIncludeWhatYouUse(f"const ::{declaration}", warning)
+            self.TestIncludeWhatYouUse(f"thread_local ::{declaration}", warning)
+            self.TestIncludeWhatYouUse(f"virtual ::std::{name}<{args}> get() = 0;", warning)
+            self.TestIncludeWhatYouUse(f"operator ::std::{name}<{args}>() const;", warning)
             self.TestIncludeWhatYouUse(
                 f"void f(my::{name}<int> a, std::{name}<{args}> b);", warning
             )
