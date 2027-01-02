@@ -7609,6 +7609,11 @@ def ProcessFileData(filename, file_extension, lines, error, extra_check_function
     CheckForNewlineAtEOF(filename, lines, error)
 
 
+def _EscapeNonPrintable(text):
+    """Replaces non-printable characters with printable escape sequences."""
+    return "".join(ch if ch.isprintable() else repr(ch)[1:-1] for ch in text)
+
+
 def ProcessConfigOverrides(filename):
     """Loads the configuration files and processes the config overrides.
 
@@ -7654,7 +7659,20 @@ def ProcessConfigOverrides(filename):
                         # file's "exclude_files" filter is meant to be checked against "bar"
                         # and not "baz" nor "bar/baz.cc".
                         if base_name:
-                            pattern = re.compile(val)
+                            try:
+                                pattern = re.compile(val)
+                            except (
+                                re.error,
+                                OverflowError,
+                                RecursionError,
+                                ValueError,
+                            ) as exc:
+                                _cpplint_state.IncrementErrorCount("config")
+                                _cpplint_state.PrintError(
+                                    f"Invalid exclude_files pattern {val!r} in "
+                                    f"{_EscapeNonPrintable(cfg_file)}: {exc!r}\n"
+                                )
+                                return False
                             if pattern.match(base_name):
                                 if _cpplint_state.quiet:
                                     # Suppress "Ignoring file" warning when using --quiet.

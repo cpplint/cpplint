@@ -31,11 +31,13 @@
 """Command Line interface integration test for cpplint.py."""
 
 import glob
+import io
 import os
 import shutil
 import subprocess
 import sys
 import textwrap
+import xml.etree.ElementTree as ET
 
 import pytest
 from testfixtures import compare  # type: ignore[import-untyped]
@@ -269,6 +271,84 @@ def test_third_party_headers_config(tmp_path):
     # Expect a warning about include_subdir due to override
     assert status == 1, f"stdout\n{out.decode('utf-8')}\nstderr\n{err.decode('utf-8')}"
     assert b"build/include_subdir" in err
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["[", "a{4294967296}", "(" * 600, "a{" + "9" * 4400 + "}"],
+)
+def test_invalid_exclude_files(tmp_path, pattern):
+    (tmp_path / "sample.cc").touch()
+    (tmp_path / "CPPLINT.cfg").write_text(f"exclude_files={pattern}\n")
+
+    status, _, err = run_shell_command(BASE_CMD, "sample.cc", cwd=str(tmp_path))
+
+    assert status != 0
+    assert f"Invalid exclude_files pattern {pattern!r} in ".encode() in err
+    assert b"CPPLINT.cfg:" in err
+    assert b"Traceback" not in err
+    assert len(err.splitlines()) == 1
+
+
+@pytest.mark.parametrize("pattern", ["[", "(?\x01)", "(" * 600, "a{" + "9" * 4400 + "}"])
+def test_invalid_exclude_files_keeps_linting_siblings(tmp_path, pattern):
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    (bad / "CPPLINT.cfg").write_text(f"exclude_files={pattern}\n")
+    (bad / "skip.cc").touch()
+    (tmp_path / "check.cc").touch()
+
+    status, _, err = run_shell_command(
+        BASE_CMD, "--output=junit bad/skip.cc check.cc", cwd=str(tmp_path)
+    )
+
+    assert status != 0
+    suite = ET.fromstring(err)
+    assert suite.get("errors") == "1"
+    assert "Invalid exclude_files pattern" in suite.findtext("testcase/error", "")
+    assert suite.find("testcase[@name='check.cc']/failure") is not None
+    assert suite.get("failures") == "1"
+
+
+def test_invalid_exclude_files_escapes_config_path_for_junit(tmp_path, monkeypatch):
+    bad = tmp_path / "bad\ufffe"
+    cfg_file = str(bad / "CPPLINT.cfg")
+    real_isfile = os.path.isfile
+
+    def fake_isfile(path):
+        return str(path) == cfg_file or real_isfile(path)
+
+    def fake_open(path, *args, **kwargs):
+        assert str(path) == cfg_file
+        return io.StringIO("exclude_files=[\n")
+
+    monkeypatch.setattr(cpplint.os.path, "isfile", fake_isfile)
+    monkeypatch.setattr(cpplint, "open", fake_open, raising=False)
+
+    state = cpplint._cpplint_state
+    old_format = state.output_format
+    old_errors = state._junit_errors
+    old_failures = state._junit_failures
+    old_error_count = state.error_count
+    old_errors_by_category = state.errors_by_category.copy()
+    try:
+        state.SetOutputFormat("junit")
+        state._junit_errors = []
+        state._junit_failures = []
+
+        assert not cpplint.ProcessConfigOverrides(str(bad / "skip.cc"))
+        xml_text = state.FormatJUnitXML()
+    finally:
+        state.SetOutputFormat(old_format)
+        state._junit_errors = old_errors
+        state._junit_failures = old_failures
+        state.error_count = old_error_count
+        state.errors_by_category = old_errors_by_category
+
+    suite = ET.fromstring(xml_text)
+    error_text = suite.findtext("testcase/error", "")
+    assert "Invalid exclude_files pattern" in error_text
+    assert "\\ufffe" in error_text
 
 
 def test_github_output(tmp_path):
