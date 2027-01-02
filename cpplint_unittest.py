@@ -903,6 +903,17 @@ class TestCpplint(CpplintTestBase):
         self.TestLint("void F(int (Class::member)(int*));", "")
         self.TestLint("void F(int (Class::member)(int), int param);", "")
         self.TestLint("void F(int (Class::member)(int*), int param);", "")
+        self.TestLint("void (*execute_)(operation_base*) noexcept;", "")
+        self.TestLint("void (*execute_)(operation_base*) noexcept(true);", "")
+        self.TestLint("void Execute(operation_base*) noexcept;", "")
+        self.TestLint(
+            "int x = (int)noexcept(f());",
+            "Using C-style cast.  Use static_cast<int>(...) instead  [readability/casting] [4]",
+        )
+        self.TestLint(
+            "return (int)noexcept(f());",
+            "Using C-style cast.  Use static_cast<int>(...) instead  [readability/casting] [4]",
+        )
         self.TestLint("X Class::operator++(int)", "")
         self.TestLint("X Class::operator--(int)", "")
 
