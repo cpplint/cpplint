@@ -4946,6 +4946,18 @@ func2();""",
         finally:
             cpplint._cpplint_state.verbose_level = old_verbose_level
 
+    def testDottedExtensions(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(cpplint, "_valid_extensions", None)
+        monkeypatch.setattr(cpplint, "_hpp_headers", None)
+        monkeypatch.setattr(cpplint, "_excludes", None)
+        for name in ("one.cpp", "two.cc", "three.inl", "ignored.txt"):
+            (tmp_path / name).touch()
+        args = ["--recursive", "--extensions=.cpp, cc,cpp", "--headers=.inl", "."]
+        assert cpplint.ParseArguments(args) == ["one.cpp", "three.inl", "two.cc"]
+        assert cpplint.GetHeaderExtensions() == {"inl"}
+        assert cpplint.GetNonHeaderExtensions() == {"cpp", "cc"}
+
     def testRecursiveArgument(self):
         working_dir = os.getcwd()
         temp_dir = os.path.realpath(tempfile.mkdtemp())
