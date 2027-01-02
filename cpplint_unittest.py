@@ -1737,6 +1737,10 @@ class TestCpplint(CpplintTestBase):
         for first_line in (
             "int n = 0xAB'CD'EF; const char* s = \"'/*\";",
             "double n = 0x1.A'Bp3; const char* s = \"'/*\";",
+            "double n = .1'2; const char* s = \"'/*\";",
+            "double n = 1e1'0; const char* s = \"'/*\";",
+            "double n = 0x1.Ap1'0; const char* s = \"'/*\";",
+            "double n = 0x1'2.A'Bp3; const char* s = \"'/*\";",
         ):
             error_collector = ErrorCollector(self.assertTrue)
             cpplint.ProcessFileData(
@@ -1749,6 +1753,28 @@ class TestCpplint(CpplintTestBase):
             if not isinstance(results, str):
                 results = "\n".join(results)
             assert "rather than the C type long" in results
+            assert "Complex multi-line" not in results
+        # A separator before a real comment opener must not swallow the
+        # opener either: the code inside the comment stays unlinted and
+        # only the code after it is flagged. The apostrophe in "don't"
+        # is inside the comment and must not end it early.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            [
+                "double limit = .1'2;  /* don't use this old declaration",
+                "long old_limit;",
+                "*/",
+                "long live;",
+                "",
+            ],
+            error_collector,
+        )
+        results = error_collector.Results()
+        if not isinstance(results, str):
+            results = "\n".join(results)
+        assert results.count("rather than the C type long") == 1
         # A NOLINTEND retained from a multi-line comment must stay the
         # first directive on the closing line: ParseNolintSuppressions
         # reads only the first one, so appending it behind the closing
