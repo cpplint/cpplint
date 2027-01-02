@@ -2064,53 +2064,234 @@ def CleanseRawStrings(raw_lines):
     return lines_without_raw_strings
 
 
+# Tokens that affect whether a /* marker starts a comment: line comments,
+# comment markers, raw string openings, and string/character literals.
+_RE_PATTERN_COMMENT_SCAN_TOKEN = re.compile(r'//|/\*|\b(?:u8R|uR|UR|LR|R)"([^\s\\()]*)\(|"|\'')
+
+# A numeric literal prefix that may end just before a digit separator in
+# its fractional or exponent part: .1 (in .1'2), 1e1 (in 1e1'0), or the
+# significand and exponent of a hexadecimal float (0x1.Ap1 in 0x1.Ap1'0).
+_RE_FLOAT_PREFIX = re.compile(
+    r"[0-9]*\.[0-9]+"
+    r"|([0-9]+(\.[0-9]*)?|\.[0-9]+)[eE][0-9]+"
+    r"|0[xX]([0-9a-fA-F]+(\.[0-9a-fA-F]*)?|\.[0-9a-fA-F]+)[pP][0-9]+"
+)
+
+
+def _IsDigitSeparator(line, start):
+    """Return True if the single quote at start is a digit separator.
+
+    C++14 digit separators sit between digits of a numeric literal:
+    decimal (1'000), hexadecimal (0xAB'CD), binary (0b1010'1010) and
+    octal (0o17'77). Checking only decimal digits misses the based
+    forms, whose digits may be letters (A-F), so the quote is then
+    mistaken for the start of a character literal.
+    """
+    if start <= 0 or start + 1 >= len(line):
+        return False
+    # Scan back across earlier separators (0xAB'CD'EF) and across a
+    # radix point (the fractional part of 0x1.A'Bp3), then drop the
+    # separators: what remains must read as one numeric literal.
+    begin = start - 1
+    while begin >= 0 and (line[begin].isalnum() or line[begin] in "'."):
+        begin -= 1
+    token = line[begin + 1 : start].replace("'", "")
+    if not token:
+        return False
+    after = line[start + 1]
+    if token.isdigit() or _RE_FLOAT_PREFIX.fullmatch(token):
+        return after.isdigit()
+    prefix, rest = token[:2].lower(), token[2:]
+    if prefix == "0x" and rest:
+        if rest.count(".") == 1:
+            digits = rest.replace(".", "")
+            return (
+                bool(digits)
+                and all(c in "0123456789abcdefABCDEF" for c in digits)
+                and (after in "0123456789abcdefABCDEF" or after in "pP")
+            )
+        return all(c in "0123456789abcdefABCDEF" for c in rest) and (
+            after in "0123456789abcdefABCDEF"
+        )
+    if prefix == "0b" and rest:
+        return all(c in "01" for c in rest) and after in "01"
+    if prefix == "0o" and rest:
+        return all(c in "01234567" for c in rest) and after in "01234567"
+    return False
+
+
+def _FindClosingQuote(line, start):
+    """Find the closing quote of a literal starting at start, or -1."""
+    quote = line[start]
+    i = start + 1
+    while i < len(line):
+        if line[i] == "\\":
+            i += 2
+            continue
+        if line[i] == quote:
+            return i
+        i += 1
+    return -1
+
+
+def _FindNextMultiLineComment(lines, lineix, col=0):
+    """Find the next multi-line comment at or after (lineix, col).
+
+    Markers inside //-comments, string/character literals, and raw strings
+    do not count, and single-line /* ... */ comments are skipped. Returns
+    (begin_line, begin_col, end_line, end_col), where end_col is just past
+    the closing */, or None if there is no multi-line comment. An
+    unterminated comment is reported with end_line == len(lines).
+    """
+    raw_delimiter = None
+    while lineix < len(lines):
+        line = lines[lineix]
+        while col < len(line):
+            if raw_delimiter is not None:
+                end = line.find(raw_delimiter, col)
+                if end < 0:
+                    break
+                col = end + len(raw_delimiter)
+                raw_delimiter = None
+                continue
+            matched = _RE_PATTERN_COMMENT_SCAN_TOKEN.search(line, col)
+            if matched is None:
+                break
+            token = matched.group(0)
+            start = matched.start()
+            if token == "//":
+                break
+            if token == "/*":
+                close = line.find("*/", start + 2)
+                if close >= 0:
+                    # Single-line comment; keep scanning after it, as a
+                    # multi-line comment may still start on this line.
+                    col = close + 2
+                    continue
+                for endix in range(lineix + 1, len(lines)):
+                    close = lines[endix].find("*/")
+                    if close >= 0:
+                        return (lineix, start, endix, close + 2)
+                return (lineix, start, len(lines), 0)
+            if matched.group(1) is not None:
+                raw_delimiter = ")" + matched.group(1) + '"'
+                col = matched.end()
+                continue
+            # String or character literal; skip over it, honoring escapes.
+            if token == "'" and _IsDigitSeparator(line, start):
+                col = start + 1  # Digit separator, e.g. 1'000, 0xAB'CD.
+                continue
+            close = _FindClosingQuote(line, start)
+            col = close + 1 if close >= 0 else start + 1
+        lineix += 1
+        col = 0
+    return None
+
+
 def FindNextMultiLineCommentStart(lines, lineix):
     """Find the beginning marker for a multiline comment."""
-    while lineix < len(lines):
-        if lines[lineix].strip().startswith("/*"):
-            # Only return this marker if the comment goes beyond this line
-            if lines[lineix].strip().find("*/", 2) < 0:
-                return lineix
-        lineix += 1
-    return len(lines)
+    found = _FindNextMultiLineComment(lines, lineix)
+    return found[0] if found is not None else len(lines)
 
 
 def FindNextMultiLineCommentEnd(lines, lineix):
     """We are inside a comment, find the end marker."""
     while lineix < len(lines):
-        if lines[lineix].strip().endswith("*/"):
+        if "*/" in lines[lineix]:
             return lineix
         lineix += 1
     return len(lines)
 
 
-def RemoveMultiLineCommentsFromRange(lines, begin, end):
-    """Clears a range of lines for multi-line comments."""
-    # Having // <empty> comments makes the lines non-empty, so we will not get
+def _RemoveMultiLineComment(lines, begin, begin_col, end, end_col):
+    """Replace one multi-line comment with /**/, preserving adjacent code.
+
+    Returns the (line, col) at which scanning for further comments should
+    resume, so a second comment starting after this one on the closing
+    line is still found.
+    """
+    # Having /**/ makes the lines non-empty, so we will not get
     # unnecessary blank line warnings later in the code.
-    for i in range(begin, end):
+    prefix = lines[begin][:begin_col].rstrip()
+    suffix = lines[end][end_col:].strip()
+    indent = re.match(r"\s*", lines[end]).group(0)
+    # ProcessLine parses NOLINT suppressions from the raw lines after
+    # this replacement, so a directive written inside the comment (most
+    # importantly on the opening line, after code) would be lost.
+    # Remember any directive in the comment text and re-attach it as a
+    # // comment on the same line below.
+    directives = {}
+    for i in range(begin, end + 1):
+        start = begin_col if i == begin else 0
+        stop = end_col if i == end else len(lines[i])
+        matched = re.search(
+            r"\bNOLINT(?:NEXTLINE|BEGIN|END)?\b(?:\([^)]+\))?", lines[i][start:stop]
+        )
+        if matched:
+            directives[i] = matched.group(0)
+    for i in range(begin, end + 1):
         lines[i] = "/**/"
+    if prefix:
+        lines[begin] = prefix + " /**/"
+    if not suffix:
+        result = (end + 1, 0)
+    elif end == begin:
+        lines[end] = prefix + " /**/ " + suffix if prefix else "/**/ " + suffix
+        result = (end, len(lines[end]) - len(suffix))
+    else:
+        # Keep the closing line's indentation so the code after the comment
+        # is not moved to column 0.
+        lines[end] = indent + "/**/ " + suffix
+        result = (end, len(indent) + len("/**/ "))
+    for i, directive in directives.items():
+        if i == end and suffix and re.search(r"\bNOLINT", suffix):
+            # ParseNolintSuppressions reads only the first directive on
+            # a line, and in the source the comment's directive came
+            # before the closing line's own directive. Keep that order:
+            # put the retained directive, as a block comment, ahead of
+            # the suffix instead of appending it behind the suffix's
+            # directive, where it would never be read.
+            marker = lines[i].find("/**/")
+            lines[i] = lines[i][: marker + 4] + " /* " + directive + " */" + lines[i][marker + 4 :]
+        else:
+            lines[i] += "  // " + directive
+    return result
+
+
+def RemoveMultiLineCommentsFromRange(lines, begin, end):
+    """Clears a range of lines for multi-line comments.
+
+    Code before the comment on the first line and code after the comment
+    on the last line is preserved.
+    """
+    begin_col = lines[begin].find("/*")
+    end_col = lines[end - 1].find("*/") + 2
+    _RemoveMultiLineComment(lines, begin, begin_col, end - 1, end_col)
 
 
 def RemoveMultiLineComments(filename, lines, error):
     """Removes multiline (c-style) comments from lines."""
     lineix = 0
-    while lineix < len(lines):
-        lineix_begin = FindNextMultiLineCommentStart(lines, lineix)
-        if lineix_begin >= len(lines):
+    col = 0
+    while True:
+        found = _FindNextMultiLineComment(lines, lineix, col)
+        if found is None:
             return
-        lineix_end = FindNextMultiLineCommentEnd(lines, lineix_begin)
-        if lineix_end >= len(lines):
+        begin, begin_col, end, end_col = found
+        if end >= len(lines):
+            # The only caller, ProcessFileData, prepends a marker line,
+            # so begin is already the 1-based line number of the opening
+            # marker. (Previously this reported one line past the end of
+            # a file whose last line opens an unterminated comment.)
             error(
                 filename,
-                lineix_begin + 1,
+                begin,
                 "readability/multiline_comment",
                 5,
                 "Could not find end of multi-line comment",
             )
             return
-        RemoveMultiLineCommentsFromRange(lines, lineix_begin, lineix_end + 1)
-        lineix = lineix_end + 1
+        lineix, col = _RemoveMultiLineComment(lines, begin, begin_col, end, end_col)
 
 
 def CleanseComments(line):
@@ -2203,6 +2384,7 @@ class CleansedLines:
         # and double quotes are processed in the same loop, otherwise
         # nested quotes wouldn't work.
         collapsed = ""
+        original = elided
         while True:
             # Find the first quote character
             match = re.match(r'^([^\'"]*)([\'"])(.*)$', elided)
@@ -2230,7 +2412,9 @@ class CleansedLines:
                 # correctly as long as there are digits on both sides of the
                 # separator.  So we are fine as long as we don't see something
                 # like "0.'3" (gcc 4.9.0 will not allow this literal).
-                if re.search(r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head):
+                if re.search(r"\b(?:0[bBxX]?|[1-9])[0-9a-fA-F]*$", head) or _IsDigitSeparator(
+                    original, len(original) - len(tail) - 1
+                ):
                     match_literal = re.match(r"^((?:\'?[0-9a-zA-Z_])*)(.*)$", "'" + tail)
                     collapsed += head + match_literal.group(1).replace("'", "")
                     elided = match_literal.group(2)

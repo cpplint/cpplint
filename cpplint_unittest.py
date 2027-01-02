@@ -1607,6 +1607,214 @@ class TestCpplint(CpplintTestBase):
                                  */""",
             "",
         )
+        # A multi-line comment that starts after code on the same line
+        # should not produce warnings from the comment text, and code
+        # before/after the comment should still be linted.
+        self.TestMultiLineLint(
+            "#include <gnu/lib-names.h>  /* Defines LIBM_SO (which will be a\n"
+            '                               string such as "libm.so.6") */',
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 0;  /* comment (with parens\n               and more text */ int b = 0;",
+            "",
+        )
+        # A /* inside a raw string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = R"(\n/* not a comment\n)";\nint a = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = R"xx(\n/* not a comment\n)xx"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # Escaped quotes must not hide a real comment, and a /* after an
+        # escaped quote inside a string is not a comment.
+        self.TestMultiLineLint(
+            'const char* s = "\\""; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "a\\" /* not a comment";\nint b = 0;',
+            "",
+        )
+        # // and /* inside a string literal do not hide a real comment.
+        self.TestMultiLineLint(
+            'const char* s = "http://x"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        self.TestMultiLineLint(
+            'const char* s = "/*"; /* comment (x\nmore */ int b = 0;',
+            "",
+        )
+        # A single-line comment, or a comment closing on this line, does
+        # not hide a multi-line comment starting later on the same line.
+        self.TestMultiLineLint(
+            "int a = 0; /* one */ /* multi (x\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "/* one\nmore */ int a = 0; /* two (x\nmore */ int b = 0;",
+            "",
+        )
+        # A quote inside a character literal, and digit separators.
+        self.TestMultiLineLint(
+            "char c = '\"'; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # The comment scanner's token for a character literal must be
+        # the quote itself, not a preceding space: with a space in the
+        # token, the scanner skipped over the /* after 'a' and linted
+        # the comment's contents as code.
+        self.TestMultiLineLint(
+            "char c = 'a';/* comment (with parens\nmore */ int b = 0;",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int a = 1'000; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # Digit separators in based literals: the quote is not a
+        # character-literal opener, so a /* inside the string after it
+        # is not a comment opener either.
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0b1010'1010; const char* s = \"'/*\";",
+            "",
+        )
+        self.TestMultiLineLint(
+            "int n = 0xAB'CD; /* comment (x\nmore */ int b = 0;",
+            "",
+        )
+        # A NOLINT directive on the opening line of a multi-line comment
+        # that starts after code must survive comment removal, so the
+        # suppression still applies to the code on that line.
+        lines = [
+            "int x=0;  /* NOLINT(whitespace/operators)",
+            "             explanation */",
+        ]
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert "NOLINT(whitespace/operators)" in lines[0]
+        # An unterminated comment is reported on the line where it opens.
+        # ProcessFileData prepends a marker line, so line numbers and
+        # indices both start at 1 in that path.
+        captured = []
+
+        def capture_error(filename, linenum, category, confidence, message):
+            captured.append((linenum, message))
+
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            ["int a;", "int n = 0;  /* unfinished"],
+            capture_error,
+        )
+        assert (2, "Could not find end of multi-line comment") in captured
+        # End to end: the NOLINT above suppresses the whitespace/operators
+        # warning for the code before the comment on the opening line.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            [
+                "int x=0;  /* NOLINT(whitespace/operators)",
+                "             explanation */",
+            ],
+            error_collector,
+        )
+        results = error_collector.Results()
+        if not isinstance(results, str):
+            results = "\n".join(results)
+        assert "Missing spaces around =" not in results
+        # A second digit separator, and a separator in the fractional
+        # part of a hexadecimal float, are still separators: the /*
+        # inside the string after them is not a comment, so the code
+        # on the following lines is still linted.
+        for first_line in (
+            "int n = 0xAB'CD'EF; const char* s = \"'/*\";",
+            "double n = 0x1.A'Bp3; const char* s = \"'/*\";",
+            "double n = .1'2; const char* s = \"'/*\";",
+            "double n = 1e1'0; const char* s = \"'/*\";",
+            "double n = 0x1.Ap1'0; const char* s = \"'/*\";",
+            "double n = 0x1'2.A'Bp3; const char* s = \"'/*\";",
+        ):
+            error_collector = ErrorCollector(self.assertTrue)
+            cpplint.ProcessFileData(
+                "foo.cc",
+                "cc",
+                [first_line, "long visible;", 'const char* end = "*/";', ""],
+                error_collector,
+            )
+            results = error_collector.Results()
+            if not isinstance(results, str):
+                results = "\n".join(results)
+            assert "rather than the C type long" in results
+            assert "Complex multi-line" not in results
+        # A separator before a real comment opener must not swallow the
+        # opener either: the code inside the comment stays unlinted and
+        # only the code after it is flagged. The apostrophe in "don't"
+        # is inside the comment and must not end it early.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "foo.cc",
+            "cc",
+            [
+                "double limit = .1'2;  /* don't use this old declaration",
+                "long old_limit;",
+                "*/",
+                "long live;",
+                "",
+            ],
+            error_collector,
+        )
+        results = error_collector.Results()
+        if not isinstance(results, str):
+            results = "\n".join(results)
+        assert results.count("rather than the C type long") == 1
+        # A NOLINTEND retained from a multi-line comment must stay the
+        # first directive on the closing line: ParseNolintSuppressions
+        # reads only the first one, so appending it behind the closing
+        # line's own NOLINT would leave the block open.
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.ProcessFileData(
+            "test.cc",
+            "cc",
+            [
+                "// Copyright 2026 Your Company.",
+                "/* NOLINTBEGIN(runtime/int)",
+                "*/",
+                "long a;",
+                "/* explanation",
+                "NOLINTEND */ long b;  // NOLINT(runtime/int)",
+                "long c;",
+                "",
+            ],
+            error_collector,
+        )
+        assert error_collector.Results() == (
+            "Use int16_t/int64_t/etc, rather than the C type long  [runtime/int] [4]"
+        )
+        # The closing line's indentation is kept for code after the
+        # comment, and a */ inside a string after the comment does not
+        # swallow the code before it.
+        lines = ["int a = 0; /* comment", "        more */ int b = 0;"]
+        error_collector = ErrorCollector(self.assertTrue)
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == ["int a = 0; /**/", "        /**/ int b = 0;"]
+        lines = [
+            "int a = 0; /* comment",
+            'more */ const char* s = "*/"; int b = 0;',
+        ]
+        cpplint.RemoveMultiLineComments("foo.h", lines, error_collector)
+        assert lines == [
+            "int a = 0; /**/",
+            '/**/ const char* s = "*/"; int b = 0;',
+        ]
+        assert error_collector.Results() == ""
 
     def testMultilineStrings(self):
         multiline_string_error_message = (

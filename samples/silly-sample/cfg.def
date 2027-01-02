@@ -3,7 +3,7 @@
 4
 Done processing src/sillycode.cpp
 Done processing src/sillycode.w
-Total errors found: 23
+Total errors found: 22
 
 src/sillycode.cpp:0:  No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>"  [legal/copyright] [5]
 src/sillycode.cpp:2:  Do not include .c++ files from other packages  [build/include] [4]
@@ -27,5 +27,4 @@ src/sillycode.cpp:245:  Using C-style cast.  Use reinterpret_cast<derived2*>(...
 src/sillycode.cpp:246:  Lines should be <= 80 characters long  [whitespace/line_length] [2]
 src/sillycode.cpp:251:  Lines should be <= 80 characters long  [whitespace/line_length] [2]
 src/sillycode.w:0:  No copyright message found.  You should have a line: "Copyright [year] <Copyright Owner>"  [legal/copyright] [5]
-src/sillycode.w:5:  Complex multi-line /*...*/-style comment found. Lint may give bogus warnings.  Consider replacing these with //-style comments, with #if 0...#endif, or with more clearly structured multi-line comments.  [readability/multiline_comment] [5]
 
